@@ -51,6 +51,7 @@ export const BIN_INDEX: FindEntry[] = [
           'vase', 'vase mode', 'spiral', 'spiral vase', 'spiralize', 'single wall', 'one wall', 'fast', 'quick print', 'little filament', 'cheap',
         ],
       },
+      { id: 'split-bins', title: 'Split oversized bins', words: ['printer bed', 'large', 'bigger', 'print plates', 'segments', 'sections', 'seams', 'join', 'pieces'] },
       { id: 'size', title: 'Width and depth', words: ['size', 'width', 'depth', 'units', 'footprint', 'bigger', 'smaller', 'resize'] },
       {
         id: 'height',
@@ -371,6 +372,7 @@ export const PRINT_INDEX: FindEntry[] = [
     words: ['printers'],
     children: [
       { id: 'printer-model', title: 'Model', words: ['printer', 'model', 'bambu', 'prusa', 'creality', 'voron', 'bed', 'bed size', 'custom', 'build volume'] },
+      { id: 'print-split-bins', title: 'Split oversized bins', words: ['large bins', 'seams', 'segments', 'sections', 'bed size'] },
       { id: 'nozzle', title: 'Nozzle, process & material', words: ['nozzle', '0.2', '0.4', '0.6', '0.8', 'line width', 'print checks', 'process', 'profile', 'material', 'pla', 'petg', 'abs', 'asa', 'tpu', 'fine', 'draft', 'calibration', 'remembered fit', 'too tight', 'too loose'] },
       { id: 'bed-margin', title: 'Edge margin', words: ['margin', 'edge', 'brim', 'usable bed'], basic: false },
       { id: 'part-spacing', title: 'Part spacing', words: ['spacing', 'gap', 'between parts', 'distance'], basic: false },
@@ -435,6 +437,7 @@ export const PRINT_INDEX: FindEntry[] = [
       },
     ],
   },
+  { id: 'bin-assembly', title: 'Bin assembly', when: 'printing a split bin', words: ['large bins', 'split bins', 'assembly map', 'segments', 'seams', 'sections', 'join'] },
   { id: 'print-pieces', title: 'Individual pieces', words: ['piece', 'individual', 'single', 'part', 'tile', 'lid', 'divider', 'failed', 'failure', 'reprint', 'print only', 'select', 'download', 'history', 'results'] },
   { id: 'plates', title: 'Plates', words: ['plate', 'plates', 'download', '3mf', 'stl', 'step', 'printed', 'mark as printed', 'show'] },
   {

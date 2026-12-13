@@ -38,6 +38,8 @@ import {
 
 export interface SceneItem {
   id: string;
+  /** Distinct local coordinate frame when several meshes share a selection. */
+  measurementId?: string;
   meshKey: string;
   /** Min corner of the footprint in world space (after rotation). */
   x: number;
@@ -844,7 +846,7 @@ function createContext(
       } else {
         obj.position.set(it.x, it.y, it.z);
       }
-      obj.userData.itemId = it.id;
+      obj.userData.itemId = it.measurementId ?? it.id;
       obj.userData.pickId = it.pickable ? it.id : null;
       if (it.lift) {
         obj.userData.baseZ = it.z;
@@ -895,7 +897,7 @@ function createContext(
         obj.add(ph, phe);
       }
       world.add(obj);
-      groups.set(it.id, obj);
+      groups.set(obj.userData.itemId, obj);
     }
     // Drop GPU buffers nobody shows anymore.
     for (const [k, g] of geoms) {

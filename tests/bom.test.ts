@@ -41,6 +41,32 @@ describe('bill of materials', () => {
     expect(b.parts).toEqual({ pieces: 1, bins: 3, lids: 0, keys: 0, dividers: 0, labels: 0 });
   });
 
+  it('counts each section and only the hardware in its feet', () => {
+    const plan = (holeCorners: boolean) => planJob({
+      ...DEFAULT_PROJECT,
+      setup: { ...DEFAULT_SETUP, splitBins: true },
+      drawer: grid(8, 8),
+      include: { baseplate: false, bins: true },
+      bins: [bin('a', 0, 0, { unitsX: 8, unitsY: 8, holes: 'both', holeCorners })],
+    });
+    const job = plan(false);
+    const b = billOfMaterials(job);
+    expect(b.parts).toMatchObject({ bins: 0, binSections: 4 });
+    expect(b.total.parts).toBe(4);
+    expect(hw(b, /Magnets.*bins/)).toBe(8 * 8 * 4);
+    expect(hw(b, /screws.*bins/)).toBe(8 * 8 * 4);
+    expect(bomCsv(b)).toContain('Parts,Bin sections,4');
+    expect(bomText(b)).toContain('4 bin sections');
+    const corners = plan(true);
+    expect(hw(billOfMaterials(corners), /Magnets.*bins/)).toBe(4);
+    for (const plate of corners.plates) {
+      const one = billOfMaterials({ ...corners, plates: [plate] });
+      expect(one.parts.binSections).toBe(1);
+      expect(hw(one, /Magnets.*bins/)).toBe(1);
+      expect(hw(one, /screws.*bins/)).toBe(1);
+    }
+  });
+
   it('partial edge cells get no holes', () => {
     // 40 mm of leftover depth becomes one partial row at the back.
     const drawer: DrawerInput = { ...DEFAULT_DRAWER, width: 126.5, depth: 124.5, clearance: 0.5, fill: 'fit', alignY: 0 };

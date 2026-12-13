@@ -100,6 +100,8 @@ export interface Bom {
   parts: {
     pieces: number;
     bins: number;
+    /** Printed sections of oversized bins, counted separately from one-piece bins. */
+    binSections?: number;
     lids: number;
     keys: number;
     dividers: number;
@@ -203,7 +205,11 @@ function holesIn(split: MeshSpec | undefined): { item: string; count: number; no
     const o = spec.opts;
     const h = String(o.holes ?? 'none');
     if (h === 'none' || o.base === 'flat') return [];
-    const n = binHoleSites(o, spec.cells).length;
+    // Both the holes and section centres are in the assembled bin's coordinates.
+    // The sections meet between feet, so each site belongs to exactly one section.
+    const sites = binHoleSites(o, spec.cells);
+    const s = spec.section;
+    const n = s ? sites.filter((p) => Math.abs(p.x - s.x) < s.w / 2 && Math.abs(p.y - s.y) < s.d / 2).length : sites.length;
     const out = [];
     // Refined slots hold the same 6 × 2 mm magnets, slid in from the side.
     if (n && (h === 'both' || h === 'magnets' || h === 'refined')) out.push({ item: 'Magnets 6 × 2 mm (bins)', count: n });
@@ -232,7 +238,11 @@ export function billOfMaterials(
     for (const p of pl.placements) {
       const part = job.parts[p.key];
       if (part.kind === 'piece') parts.pieces++;
-      else if (part.kind === 'bin') parts.bins++;
+      else if (part.kind === 'bin') {
+        const spec = baseSpec(job.meshes[part.meshKey]);
+        if (spec?.kind === 'bin' && spec.section) parts.binSections = (parts.binSections ?? 0) + 1;
+        else parts.bins++;
+      }
       else if (part.kind === 'attachment') parts.attachments = (parts.attachments ?? 0) + 1;
       else if (part.kind === 'lid') parts.lids++;
       else if (part.kind === 'divider') parts.dividers++;
@@ -380,6 +390,7 @@ export function bomCsv(b: Bom): string {
   for (const h of b.hardware) rows.push(['Hardware', h.item, h.count, ...blank, h.note ?? '']);
   rows.push(['Parts', 'Baseplate pieces', b.parts.pieces, ...blank, '']);
   rows.push(['Parts', 'Bins', b.parts.bins, ...blank, '']);
+  if (b.parts.binSections) rows.push(['Parts', 'Bin sections', b.parts.binSections, ...blank, '']);
   if (b.parts.attachments) rows.push(['Parts', 'Board attachments', b.parts.attachments, ...blank, '']);
   if (b.parts.lids) rows.push(['Parts', 'Lids', b.parts.lids, ...blank, '']);
   if (b.parts.trays) rows.push(['Parts', 'Lift-out trays', b.parts.trays, ...blank, '']);
@@ -441,7 +452,9 @@ export function bomText(b: Bom): string {
   lines.push(
     '',
     'Parts',
-    `  ${b.parts.pieces} baseplate pieces, ${b.parts.bins} bins${b.parts.attachments ? `, ${b.parts.attachments} board attachments` : ''}${b.parts.lids ? `, ${b.parts.lids} lids` : ''}${b.parts.trays ? `, ${b.parts.trays} trays` : ''}` +
+    `  ${b.parts.pieces} baseplate pieces, ${b.parts.bins} bins` +
+      `${b.parts.binSections ? `, ${b.parts.binSections} bin section${b.parts.binSections === 1 ? '' : 's'}` : ''}` +
+      `${b.parts.attachments ? `, ${b.parts.attachments} board attachments` : ''}${b.parts.lids ? `, ${b.parts.lids} lids` : ''}${b.parts.trays ? `, ${b.parts.trays} trays` : ''}` +
       `${b.parts.keys ? `, ${b.parts.keys} connector keys` : ''}` +
       `${b.parts.dividers ? `, ${b.parts.dividers} removable dividers` : ''}${b.parts.labels ? `, ${b.parts.labels} label plates` : ''}` +
       enclosureCounts(b)

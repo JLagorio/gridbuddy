@@ -29,6 +29,7 @@ import {
   sanitizeBin,
   type BinCells,
   type BinOptions,
+  type BinSection,
   type DividerInsert,
 } from './geometry/bin';
 import { activeContainer, containerDef, type ContainerType } from './geometry/containers';
@@ -61,6 +62,7 @@ import { pieceIsVoid } from './geometry/mask';
 import { hasStretch, stretchOf, type BinStretch } from './geometry/placement';
 import { BASE_TOP, GRID } from './geometry/spec';
 import { bagFootprintFits } from './bagFit';
+import { binSections, usableBeds } from './bedfit';
 import { translateMesh, type MeshData, type Wasm } from './geometry/kernel';
 import { DEFAULT_DRAWER, cellEdge, cellSizes, computeLayout, insideHeight, type DrawerInput, type GridLayout } from './layout/drawer';
 import { effectiveStretch } from './layout/stretch';
@@ -175,7 +177,7 @@ export type MeshSpec =
       /** Carry-case walls, wall-mount holes, spacer sockets (enclosures.ts). */
       enclosure?: PieceEnclosure;
     }
-  | { kind: 'bin'; key: string; opts: BinOptions; cells?: BinCells }
+  | { kind: 'bin'; key: string; opts: BinOptions; cells?: BinCells; section?: BinSection }
   | { kind: 'lid'; key: string; opts: BinOptions; cells?: BinCells }
   | { kind: 'key'; key: string; opts: BaseplateOptions }
   /** Slide-in plate for a removable divider. */
@@ -217,7 +219,7 @@ export interface JobPart {
   pieceId?: number;
   /** Trays and sliding lids: where the part sits in its bin (min corner from the bin's min corner and bottom). */
   assembled?: { x: number; y: number; z: number };
-  /** Container parts: the placed bin they belong to. */
+  /** Container parts and bin sections: the placed bin they belong to. */
   bin?: string;
   /** Attachments and their parts: the attachment's id (lib/wall). */
   attachment?: string;
@@ -256,6 +258,8 @@ export interface DrawerJob {
   plateOffset: number;
   /** Plates that hold this drawer's baseplate (and keys). */
   plateCount: number;
+  /** Keys in assembly order, starting at the front left, before print filtering. */
+  binSplits?: BinSplit[];
   /** Carry case, wall grid or spacer strips: what the drawer view draws (enclosures.ts). */
   enclosure?: EnclosureScene;
   /** Room for bins above the baseplate floor, mm (Infinity when the height isn't known). */
@@ -270,6 +274,14 @@ export interface DrawerJob {
    * and it has no assembly map or steps.
    */
   haveBaseplate?: true;
+}
+
+export interface BinSplit {
+  bin: string;
+  name: string;
+  cols: number;
+  rows: number;
+  keys: string[];
 }
 
 export interface PrintJob {
@@ -468,6 +480,7 @@ function planParts(drawers: NamedDrawer[], setup: PrintSetup, include: ProjectSt
   const warnings = new Set<string>();
   const drawerJobs: DrawerJob[] = [];
   const binItems: PackItem[] = [];
+  const sectionBeds = setup.splitBins ? usableBeds(setup) : undefined;
   // Several printers (fleet.ts): the baseplate is split for one of them; the plates are shared out at the end.
   const printers = jobPrinters(setup);
   const baseAt = baseplatePrinter(setup);
@@ -698,21 +711,41 @@ function planParts(drawers: NamedDrawer[], setup: PrintSetup, include: ProjectSt
       const spec = binSpec(layout, b);
       const { w, d: dd } = binPrintSize(spec.opts, spec.cells);
       const h = binTotalHeight(b.opts);
-      meshes[spec.key] = spec;
       const front = binFrontLabel(spec.opts, spec.cells)?.segments.map((g) => g.text) ?? [];
       const texts = [...new Set([...binLabelTexts(spec.opts, spec.cells), ...front].map(labelPlainText).filter(Boolean))];
       const caption = texts.length ? ` “${texts.slice(0, 3).join(' · ').replace(/\n/g, ' ')}${texts.length > 3 ? ' …' : ''}”` : '';
       const binName = binLabel(b.opts, spec.cells);
       if (!bagFootprintFits(layout, b.opts, b.x, b.y)) warn(`Move the ${binName} dispenser onto full-size cells that fit its footprint.`);
-      parts[key] = { key, name: `${label}Bin ${binName}${caption}`, kind: 'bin', meshKey: spec.key, w, d: dd, h, drawer: d.id };
-      // Vase-mode bins print in spiral vase mode, on plates of their own (layout/spiral.ts); the name says how.
-      const spiral = binSpiral(spec.opts, spec.cells);
-      if (spiral) Object.assign(parts[key], { spiral, name: `${parts[key].name} [spiral vase: ${spiralSettingsText(spiral)}]` });
+      const name = `${label}Bin ${binName}${caption}`;
+      const sections = sectionBeds && binSections(spec.opts, spec.cells, sectionBeds);
+      if (sections) {
+        const keys: string[] = [];
+        for (const section of sections) {
+          const k = `${key}:section:${section.row + 1}:${section.col + 1}`;
+          keys.push(k);
+          const meshKey = `${spec.key}|section|${JSON.stringify(section)}`;
+          meshes[meshKey] = { ...spec, key: meshKey, section };
+          const assembled = { x: (w - section.w) / 2 + section.x, y: (dd - section.d) / 2 + section.y, z: 0 };
+          parts[k] = {
+            key: k, kind: 'bin', meshKey, drawer: d.id, bin: b.id, assembled,
+            name: `${name} · R${section.row + 1} C${section.col + 1}`, w: section.w, d: section.d, h,
+          };
+          if (include.bins) binItems.push({ key: k, w: section.w, d: section.d });
+        }
+        const splits = drawerJobs[drawerJobs.length - 1].binSplits ??= [];
+        splits.push({ bin: b.id, name, cols: sections[0].cols, rows: sections[0].rows, keys });
+      } else {
+        meshes[spec.key] = spec;
+        parts[key] = { key, name, kind: 'bin', meshKey: spec.key, w, d: dd, h, drawer: d.id };
+        // Vase-mode bins print in spiral vase mode, on plates of their own (layout/spiral.ts).
+        const spiral = binSpiral(spec.opts, spec.cells);
+        if (spiral) Object.assign(parts[key], { spiral, name: `${name} [spiral vase: ${spiralSettingsText(spiral)}]` });
+        if (include.bins) binItems.push({ key, w, d: dd });
+      }
       // Drawer units, parts boxes, … (containers/) check their height with their parts in place.
       const container = activeContainer(spec.opts);
       const closed = container?.def.closedHeight?.(spec.opts, container.opts) ?? h;
       if (closed > room + 1e-6) warn(`Bin ${binName} is taller than the drawer (${round(room)} mm of room above the baseplate floor).`);
-      if (include.bins) binItems.push({ key, w, d: dd });
       // Containers print their own extra parts instead of the bin's lid, plates and trays.
       if (container) {
         const so = sanitizeBin(spec.opts);
@@ -1045,8 +1078,8 @@ export function buildMesh(w: Wasm, spec: MeshSpec): MeshData {
     const { w: W, d: D } = lidSize(spec.opts, spec.cells);
     return translateMesh(buildBinLid(w, spec.opts, spec.cells), W / 2, D / 2, 0);
   }
-  const m = buildBin(w, spec.opts, spec.cells);
-  const { w: W, d: D } = binSize(spec.opts, spec.cells);
+  const m = buildBin(w, spec.opts, spec.cells, spec.section);
+  const { w: W, d: D } = spec.section ?? binSize(spec.opts, spec.cells);
   return translateMesh(m, W / 2, D / 2, 0);
 }
 
@@ -1094,11 +1127,42 @@ export function usesSecondFilament(job: PrintJob): boolean {
 
 const slug = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'drawer';
 
+/** Where each bin section is printed, after selection, packing and printer assignment. */
+export function sectionPlates(job: PrintJob) {
+  const plates = new Map<string, { index: number; rotated: boolean }>();
+  job.plates.forEach((pl, index) => {
+    for (const p of pl.placements) plates.set(p.key, { index, rotated: p.rotated });
+  });
+  return plates;
+}
+
+function binAssemblyMap(job: PrintJob, splits: BinSplit[], plates: ReturnType<typeof sectionPlates>): string {
+  const lines = [
+    'BIN ASSEMBLY', '============',
+    'Look down from above. Row 1 is at the front. Column 1 is on the left.',
+    'Dry-fit the pieces with the open edges together. Seat the feet on the grid.',
+    'For a bin you can lift as one piece, bond the flat seams with adhesive suitable for your filament.',
+    'Optional 6 × 2 mm foot magnets attach to a matching baseplate. They do not join the seams.',
+  ];
+  for (const split of splits) {
+    lines.push('', `${split.name} · ${split.cols} across × ${split.rows} deep`);
+    for (const key of split.keys) {
+      const p = job.parts[key];
+      const at = plates.get(key);
+      const where = at ? `Plate ${at.index + 1}${at.rotated ? ' (turn 90° clockwise as viewed from above)' : ''}` : 'Outside this export';
+      lines.push(`  ${p.name} · ${round(p.w)} × ${round(p.d)} mm · ${where}`);
+    }
+  }
+  return lines.join('\n') + '\n';
+}
+
 /** Assembly maps for every drawer in the job, keyed by file name (none for a baseplate that's there already). */
 export function assemblyMaps(job: PrintJob): Record<string, string> {
   const out: Record<string, string> = {};
+  const onPlate = sectionPlates(job);
   for (const d of job.drawers) {
-    if (!d.plateCount) continue;
+    const splits = d.binSplits?.filter((s) => s.keys.some((key) => onPlate.has(key))) ?? [];
+    if (!d.plateCount && !splits.length) continue;
     const name = job.drawers.length > 1 ? `assembly-map-${slug(d.name)}.txt` : 'assembly-map.txt';
     const head = job.drawers.length > 1 ? `${d.name}\n` : '';
     if (d.map) {
@@ -1107,7 +1171,8 @@ export function assemblyMaps(job: PrintJob): Record<string, string> {
       out[name] = head + d.map + 'PLATES\n' + '-'.repeat(40) + '\n' + plates.join('\n') + '\n';
       continue;
     }
-    out[name] = head + assemblyMap(d.layout, d.plan, d.connectors.length, d.plateOffset, d.steps, d.plateNames);
+    const base = d.plateCount ? assemblyMap(d.layout, d.plan, d.connectors.length, d.plateOffset, d.steps, d.plateNames) : '';
+    out[name] = head + base + (base && splits.length ? '\n' : '') + (splits.length ? binAssemblyMap(job, splits, onPlate) : '');
   }
   return out;
 }

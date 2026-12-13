@@ -20,7 +20,7 @@
  */
 import { binCellsAt, type PlacedBin } from './project';
 import { canPlace, newId, rectsOverlap, withBlocked, type CellRect } from './bins';
-import { MAX_BIN_UNITS, clipFits, findSpot, groupBounds, type ClipBin } from './binLayout';
+import { clipFits, findSpot, groupBounds, type ClipBin } from './binLayout';
 import { bedProblem, shrinkToBed, type Beds } from './bedfit';
 import { DEFAULT_BIN, MIN_HEIGHT_UNITS, binInnerSize, binLabel, binSize, binTotalHeight, sanitizeBin, type BinOptions } from './geometry/bin';
 import { binBodyHeight } from './geometry/variants';
@@ -355,11 +355,11 @@ export function mergeLibrary(current: LibraryEntry[], incoming: LibraryEntry[]):
 export function binsInCells(e: Pick<LibraryEntry, 'bins' | 'half'>, half: boolean): { bins: LibraryBin[]; rounded: boolean[] } {
   const from = e.half ? 2 : 1;
   const to = half ? 2 : 1;
-  const max = half ? MAX_CELLS : MAX_BIN_UNITS;
   const rounded: boolean[] = [];
   const bins = e.bins.map((b) => {
     const conv = (n: number) => (from === to ? n : to > from ? n * 2 : Math.floor(n / 2));
-    const size = (n: number) => Math.min(max, Math.max(1, conv(n)));
+    // Keep a saved oversized bin intact. The target bed decides whether it needs splitting or shrinking.
+    const size = (n: number) => Math.min(MAX_CELLS, Math.max(1, conv(n)));
     const unitsX = size(b.opts.unitsX);
     const unitsY = size(b.opts.unitsY);
     rounded.push(unitsX * from !== b.opts.unitsX * to || unitsY * from !== b.opts.unitsY * to);

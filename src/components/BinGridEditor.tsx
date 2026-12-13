@@ -1,17 +1,18 @@
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { cellEdge, cellIndexAt, type GridLayout } from '../lib/layout/drawer';
-import type { PlacedBin } from '../lib/project';
+import { binCellsAt, type PlacedBin } from '../lib/project';
 import { binTotalHeight } from '../lib/geometry/bin';
 import { labelCaption } from '../lib/geometry/labelContents';
 import { MAX_CELLS, stretchOf } from '../lib/geometry/placement';
 import { effectiveStretch } from '../lib/layout/stretch';
-import { useUnits } from '../state/store';
+import { useStore, useUnits } from '../state/store';
 import { binRect, canPlace, occupancy, onBlocked, outOfBounds, withBlocked, type CellRect } from '../lib/bins';
 import { HANDLES, MAX_BIN_UNITS, canMoveGroup, fitResize, nearestBoundary, resizeTarget, type Handle } from '../lib/binLayout';
 import { useLayoutShortcuts } from './useLayoutShortcuts';
-import { bedCount, placedOvershoot, rectFitsBed, type Beds } from '../lib/bedfit';
+import { bedCount, binSections, placedOvershoot, rectFitsBed, type Beds } from '../lib/bedfit';
 import type { BinOptions } from '../lib/geometry/bin';
 import type { CheckSeverity } from '../lib/printability';
+import type { BinPrintMark } from '../lib/printed';
 import { dividerLines } from './dividerLines';
 import { LevelSwitcher, StackBadge, useStackLevels } from './StackLevels';
 import { isTouch, tapSlop, useCoarsePointer, useTouchModes } from './touch';
@@ -40,11 +41,17 @@ interface Props {
   newBin?: BinOptions;
   /** Bins with print checks (printability.ts), by id: marked with a small dot. */
   marks?: ReadonlyMap<string, CheckSeverity>;
-  /** Bins marked as printed, or printed before and changed since (printed.ts), by id. */
-  printed?: Record<string, 'printed' | 'changed'>;
+  /** Printed, partly printed or changed bins (printed.ts), by id. */
+  printed?: Record<string, BinPrintMark>;
   /** Multi-colour: bins with a colour of their own, tinted in it (colours.ts), by id. */
   tints?: ReadonlyMap<string, string>;
 }
+
+const PRINT_MARKS = {
+  printed: { symbol: '✓', title: 'Printed' },
+  partial: { symbol: '◐', title: 'Some sections printed' },
+  changed: { symbol: '●', title: 'Changed since it was printed' },
+};
 
 type Pt = [number, number];
 
@@ -101,8 +108,8 @@ export function BinGridEditor({ layout, bins: drawerBins, selectedIds: selection
   const layers = useGridLayers();
   const hatch = `ge-hatch-${useId().replace(/[^\w-]/g, '')}`;
   const pad = 8;
-  // Bins are at most 12 u: 24 cells on a half grid.
-  const maxUnits = layout.halfGrid ? MAX_CELLS : MAX_BIN_UNITS;
+  const splitBins = useStore((s) => s.setup.splitBins);
+  const maxUnits = layout.halfGrid || splitBins ? MAX_CELLS : MAX_BIN_UNITS;
   // Touch: bigger handles, and a toggle in place of Shift.
   const coarse = useCoarsePointer();
   const multi = useTouchModes((s) => s.multi);
@@ -355,6 +362,7 @@ export function BinGridEditor({ layout, bins: drawerBins, selectedIds: selection
           const fs = Math.min(10, (Math.min(feet.width, feet.height) / 4) | 0) || 6;
           const mark = marks?.get(shown.id);
           const ext = shown.external;
+          const sections = sel && bed && !ext ? binSections(shown.opts, binCellsAt(layout, shown), bed) : undefined;
           // An imported mesh's own footprint, centred on its cells.
           const meshBox = ext?.mesh ? externalBox(layout, shown) : null;
           return (
@@ -372,14 +380,25 @@ export function BinGridEditor({ layout, bins: drawerBins, selectedIds: selection
               {dividerLines(layout, shown).map((l, k) => (
                 <line key={k} x1={l.x1} x2={l.x2} y1={sy(l.y1)} y2={sy(l.y2)} />
               ))}
+              {sections && (
+                <g transform={`translate(${r.x + r.width / 2} ${r.y + r.height / 2})`} stroke="var(--accent)" strokeWidth={1.5 * px} strokeDasharray={`${5 * px} ${4 * px}`} pointerEvents="none">
+                  <title>{`Print seams for ${sections.length} sections`}</title>
+                  {sections.map(({ col, row, x, y, w, d }) => {
+                    // Each seam runs the length of the bin. Count it once from the front or left.
+                    if (!row && col) return <path key={`x${col}`} d={`M${x - w / 2},${-r.height / 2} v${r.height}`} />;
+                    if (!col && row) return <path key={`y${row}`} d={`M${-r.width / 2},${-y + d / 2} h${r.width}`} />;
+                    return null;
+                  })}
+                </g>
+              )}
               <text x={r.x + r.width / 2} y={r.y + r.height / 2} fontSize={fs} dominantBaseline="middle" textAnchor="middle">
                 {heightCaption(shown.opts, fmt)}
               </text>
               {printed?.[shown.id] && (
-                // Printed already, or printed and changed since (printed.ts); top left, clear of the stack badge and check dot.
+                // Top left, clear of the stack badge and check dot.
                 <text className={`ge-printed ${printed[shown.id]}`} x={r.x + 3} y={r.y + 3} fontSize={fs * 0.8} dominantBaseline="hanging" textAnchor="start">
-                  {printed[shown.id] === 'printed' ? '✓' : '●'}
-                  <title>{printed[shown.id] === 'printed' ? 'Printed' : 'Changed since it was printed'}</title>
+                  {PRINT_MARKS[printed[shown.id]].symbol}
+                  <title>{PRINT_MARKS[printed[shown.id]].title}</title>
                 </text>
               )}
               {(() => {

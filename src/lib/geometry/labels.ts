@@ -646,7 +646,7 @@ export interface LabelGeometry {
   /** Something cut from the bin afterwards (wall cutouts) also trims the inlay. */
   clip(cutter: Manifold): void;
   /** Attach the inlay as an overlay on filament 2. */
-  finish(mesh: MeshData): MeshData;
+  finish(mesh: MeshData, clip?: Manifold): MeshData;
 }
 
 /** Extra label features (front labels) that join the tabs' in one LabelGeometry. */
@@ -701,8 +701,8 @@ export function tabLabelGeometry(
     clip(cutter) {
       if (overlay) overlay = s.t(overlay.subtract(cutter));
     },
-    finish(mesh) {
-      return withInlay(mesh, overlay);
+    finish(mesh, clip) {
+      return withInlay(mesh, clip && overlay ? s.t(overlay.intersect(clip)) : overlay);
     },
   };
 }

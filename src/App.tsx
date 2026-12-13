@@ -152,7 +152,7 @@ function drawerScene(
   });
   if (withBins || enc?.showBins || have) {
     const seat = enc?.seat ?? binSeatHeight(state.baseplate);
-    // Container parts that sit in their container (drawers in a drawer unit, …), by bin.
+    // Bin sections and container parts that sit in their container, by bin.
     const placedParts = new Map<string, JobPart[]>();
     for (const p of Object.values(job.parts)) if (p.bin && p.assembled) placedParts.set(p.bin, [...(placedParts.get(p.bin) ?? []), p]);
     // Stacked bins stand in the lip of the bin below; Lift spreads the levels apart (stacking.ts).
@@ -181,12 +181,12 @@ function drawerScene(
         continue;
       }
       const part = job.parts[`bin:${b.id}`];
-      if (!part) continue;
+      if (!part && !placedParts.has(b.id)) continue;
       // The mesh's front-left corner: its feet sit on the bin's cells, a stretched body reaches past them.
       const at = binOrigin(job.layout, b);
       const z0 = seat + (stacked.get(b.id)?.z ?? 0);
       const lift = (stacked.get(b.id)?.level ?? 0) + 1;
-      items.push({
+      if (part) items.push({
         id: b.id,
         meshKey: part.meshKey,
         x: at.x,
@@ -237,8 +237,12 @@ function drawerScene(
         }
       }
       for (const p of placedParts.get(b.id) ?? []) {
+        // All sections select and lift as one bin. Measurements still attach
+        // to the particular mesh under the cursor.
+        const section = !part && p.kind === 'bin';
         items.push({
-          id: `${b.id}:${p.key}`,
+          id: section ? b.id : `${b.id}:${p.key}`,
+          ...(section ? { measurementId: p.key, pickable: true, selected: selectedIds(state.ui).includes(b.id) } : {}),
           meshKey: p.meshKey,
           x: at.x + p.assembled!.x,
           y: at.y + p.assembled!.y,

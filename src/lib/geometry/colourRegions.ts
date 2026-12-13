@@ -249,7 +249,17 @@ export function regionsOf(w: Wasm, s: Scope, spec: MeshSpec): Region[] | null {
         { role: 'containerShell', m: null },
       ];
     }
-    return binRegions(w, s, o, spec.cells);
+    const regions = binRegions(w, s, o, spec.cells);
+    if (spec.section) {
+      // Regions are defined in the assembled footprint. Move their origin to
+      // this section's front left, matching the translation in buildMesh.
+      const { w: W, d: D } = binSize(o, spec.cells);
+      const part = spec.section;
+      const dx = (part.w - W) / 2 - part.x;
+      const dy = (part.d - D) / 2 - part.y;
+      for (const r of regions) if (r.m) r.m = s.t(r.m.translate([dx, dy, 0]));
+    }
+    return regions;
   }
   if (spec.kind === 'container' && spec.type === 'drawers') {
     const b = drawerPullBox(spec.spec as DrawerSpec);

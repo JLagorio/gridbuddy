@@ -4,7 +4,7 @@ import { LengthInput, Section, Segmented, Toggle } from './fields';
 import { Combobox } from './combobox';
 import { bedExclusion, findPrinter, type BedRect } from '../lib/printers';
 import { bedText, usableBed } from '../lib/bedfit';
-import { assemblyMaps, jobForPrinter, planPrint, plateContents, usesSecondFilament, type PrintJob } from '../lib/project';
+import { assemblyMaps, jobForPrinter, planPrint, plateContents, sectionPlates, usesSecondFilament, type PrintJob } from '../lib/project';
 import { downloadBytes, geometry } from '../worker/client';
 import { LID_COLOR, pieceColor } from './colors';
 import { bambuSettings } from './bambuSettings';
@@ -183,6 +183,8 @@ export function PrintPanel({ job }: { job: PrintJob }) {
   // Parts on the plates that are printed already (printed.ts).
   const printedNow = useMemo(() => printedOn(job, store.printed), [job, store.printed]);
   const baseAt = baseplatePrinter(setup);
+  const onPlate = sectionPlates(job);
+  const splits = job.drawers.flatMap((d) => d.binSplits ?? []).filter((s) => s.keys.some((k) => onPlate.has(k)));
 
   const { fmt } = useUnits();
   const splitSet = setup.splitStyle !== DEFAULT_SETUP.splitStyle || setup.nest !== DEFAULT_SETUP.nest || setup.splitMargins !== DEFAULT_SETUP.splitMargins;
@@ -283,6 +285,14 @@ export function PrintPanel({ job }: { job: PrintJob }) {
         <Find id="more-printers">
           <MorePrinters />
         </Find>
+        {!onlyBoards && <Find id="print-split-bins" set={!!setup.splitBins}>
+          <Toggle
+            label="Split oversized bins"
+            checked={!!setup.splitBins}
+            onChange={(splitBins) => store.setSetup({ splitBins })}
+            hint="Cut large bin bodies into even sections between feet. Separate lids, inserts and specialty containers still need to fit."
+          />
+        </Find>}
         <Find id="nozzle">
           <PrinterProfileFields />
         </Find>
@@ -306,6 +316,41 @@ export function PrintPanel({ job }: { job: PrintJob }) {
       <Find id="checks">
         <PrintChecksSection job={job} extra={extraChecks} />
       </Find>
+
+      {splits.length > 0 && (
+        <Section title="Bin assembly" find="bin-assembly">
+          <p className="muted small">Choose a section to see its plate. Row 1 faces you. Columns run left to right.</p>
+          {splits.map((s) => (
+            <div className="bin-assembly" key={s.keys[0]}>
+              <b>{s.name}</b>
+              <span className="muted small">{s.cols} across × {s.rows} deep · {s.keys.length} sections</span>
+              <div className="bin-assembly-grid" style={{ gridTemplateColumns: `repeat(${s.cols}, minmax(64px, 1fr))` }}>
+                {s.keys.map((key, i) => {
+                  const row = Math.floor(i / s.cols);
+                  const col = i % s.cols;
+                  const at = onPlate.get(key);
+                  const p = job.parts[key];
+                  const label = at ? `Plate ${at.index + 1}` : job.leftOut?.includes(key) ? 'Printed' : 'Omitted';
+                  const turn = at?.rotated ? ' · turn 90° clockwise' : '';
+                  return (
+                    <button key={key} style={{ gridRow: s.rows - row, gridColumn: col + 1 }}
+                      title={`${p.name} · ${fmt(p.w)} × ${fmt(p.d)}${turn}`}
+                      disabled={!at} aria-pressed={ui.plate === at?.index}
+                      className={ui.plate === at?.index ? 'active' : ''}
+                      onClick={() => at && store.setUI({ plate: at.index })}>
+                      R{row + 1} C{col + 1}
+                      <small>{label}{at?.rotated && ' ↻'}</small>
+                    </button>
+                  );
+                })}
+              </div>
+              {s.keys.some((k) => onPlate.get(k)?.rotated) && <small>↻ Turn these pieces 90° clockwise from their print position.</small>}
+            </div>
+          ))}
+          <p className="muted small">Fit the open edges together on the grid. For a bin you can lift in one piece, glue the flat seams. Optional 6 × 2 mm magnets in the feet hold the sections to a matching baseplate.</p>
+          <button className="link" onClick={() => store.setUI({ plate: -1 })}>Show all plates</button>
+        </Section>
+      )}
 
       <PrintPieces job={job} busy={!!progress} download={exportPiece} />
 
@@ -398,7 +443,7 @@ export function PrintPanel({ job }: { job: PrintJob }) {
               </div>
             )}
             <div className="button-row">
-              <button disabled={!nPieces || !include.baseplate || allHave || selected} onClick={exportMap}>
+              <button disabled={!splits.length && (!nPieces || !include.baseplate || allHave || selected)} onClick={exportMap}>
                 {multi ? 'Assembly maps (.txt)' : 'Assembly map (.txt)'}
               </button>
             </div>

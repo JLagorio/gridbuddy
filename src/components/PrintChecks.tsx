@@ -171,9 +171,11 @@ export function PrintChecksSection({ job, extra = [] }: { job: PrintJob; extra?:
     const key = c.binId ? `${c.drawerId}/${c.binId}` : (c.drawerId ?? c.group ?? 'setup');
     let g = groups.find((x) => x.key === key);
     if (!g) {
-      const part = c.binId ? job.parts[multi ? `${c.drawerId}/bin:${c.binId}` : `bin:${c.binId}`] : undefined;
+      const body = `${multi ? `${c.drawerId}/` : ''}bin:${c.binId}`;
+      const part = c.binId ? job.parts[body] : undefined;
+      const split = c.binId && !part ? job.drawers.find((d) => !multi || d.id === c.drawerId)?.binSplits?.find((b) => b.bin === c.binId) : undefined;
       const title = c.binId
-        ? (part?.name ?? 'Bin')
+        ? (part?.name ?? split?.name ?? 'Bin')
         : c.drawerId
           ? multi
             ? `${names.get(c.drawerId) ?? 'Drawer'} · baseplate`

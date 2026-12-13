@@ -90,6 +90,24 @@ describe('marking plates as printed', () => {
     expect(unmarkPrinted(rec, job, [1])).toEqual(NO_PRINTS);
   });
 
+  it('marks a bin complete only after all its sections, and repacks only unprinted sections', () => {
+    const only = { baseplate: false, bins: true };
+    const setup = { ...DEFAULT_SETUP, splitBins: true };
+    const drawer = drawerOf([bin('large', 0, 0, 8, 8)], grid(8, 8));
+    const job = planPrint([drawer], setup, only);
+    expect(job.plates).toHaveLength(4);
+    const first = markPrinted(NO_PRINTS, job, [0]);
+    expect(binPrintMarks(job, first)).toEqual({ large: 'partial' });
+    const next = planPrint([drawer], setup, only, { printed: first, onlyChanged: true });
+    expect(onPlates(next).sort()).toEqual(onPlates(job).slice(1).sort());
+    const done = markPrinted(first, next, all(next));
+    expect(binPrintMarks(job, done)).toEqual({ large: 'printed' });
+    expect(planPrint([drawer], setup, only, { printed: done, onlyChanged: true }).plates).toHaveLength(0);
+    const resized = planPrint([drawerOf([bin('large', 0, 0, 2, 2)])], setup, only);
+    expect(binPrintMarks(resized, done)).toEqual({ large: 'changed' });
+    expect(binPrintMarks(job, markPrinted(NO_PRINTS, resized, [0]))).toEqual({ large: 'changed' });
+  });
+
   it('shows printed and changed bins', () => {
     const job = plan(bins);
     const rec = markPrinted(NO_PRINTS, job, all(job));

@@ -73,6 +73,7 @@
   fill: var(--ok);
   font-weight: 700;
 }
-.ge-bin text.ge-printed.changed {
+.ge-bin text.ge-printed.changed,
+.ge-bin text.ge-printed.partial {
   fill: var(--accent);
 }

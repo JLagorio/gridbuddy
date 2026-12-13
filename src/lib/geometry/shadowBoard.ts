@@ -70,9 +70,13 @@ export function shadowFloors(w: Wasm, s: Scope, o: BinOptions, W: number, D: num
 }
 
 /** Attach the shadow floors to a built bin mesh as a filament-2 overlay (the mesh unchanged when they don't apply). */
-export function shadowOverlay(w: Wasm, s: Scope, o: BinOptions, W: number, D: number, top: number, mesh: MeshData): MeshData {
-  const m = shadowFloors(w, s, o, W, D, top);
+export function shadowOverlay(w: Wasm, s: Scope, o: BinOptions, W: number, D: number, top: number, mesh: MeshData, clip?: Manifold): MeshData {
+  let m = shadowFloors(w, s, o, W, D, top);
   if (!m) return mesh;
+  if (clip) {
+    m = s.t(m.intersect(clip));
+    if (m.isEmpty()) return mesh;
+  }
   assertValid(m, 'shadow floor');
   const d = toMeshData(m);
   mesh.overlays = [...(mesh.overlays ?? []), { name: 'Tool shadows', filament: 2, role: 'shadow', positions: d.positions, indices: d.indices }];

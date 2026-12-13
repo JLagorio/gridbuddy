@@ -955,7 +955,8 @@ export function drawerAssemblies(job: PrintJob, drawers: AssemblyDrawer[]): Step
       // Stacked bins stand on the bin below (stacking.ts).
       const stacked = stackPlaces(dj.layout, doc.bins);
       for (const b of doc.bins) {
-        if (!job.parts[`${prefix}bin:${b.id}`]) continue;
+        // Split bodies are placed by the assembled-parts loop below.
+        if (b.external && !job.parts[`${prefix}bin:${b.id}`]) continue;
         const at = binOrigin(dj.layout, b);
         const z = seat + (stacked.get(b.id)?.z ?? 0);
         add(`${prefix}bin:${b.id}`, at.x, at.y, z);

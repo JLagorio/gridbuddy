@@ -171,7 +171,7 @@ export function BomSection({ job, stamp, estimate }: { job: PrintJob; stamp: str
       `gridfinity-drawer-${stamp}-bom.${kind}`,
       kind === 'csv' ? 'text/csv' : 'text/plain',
     );
-  const { pieces, bins, lids, keys, dividers, trays = 0, pads = 0 } = bom.parts;
+  const { pieces, bins, binSections = 0, lids, keys, dividers, trays = 0, pads = 0 } = bom.parts;
   return (
     <Section title="Bill of materials">
       {bom.hardware.length > 0 ? (
@@ -189,7 +189,9 @@ export function BomSection({ job, stamp, estimate }: { job: PrintJob; stamp: str
         <p className="muted small">No magnets or screws needed.</p>
       )}
       <p className="small">
-        {pieces} baseplate piece{pieces === 1 ? '' : 's'} · {bins} bin{bins === 1 ? '' : 's'}
+        {pieces} baseplate piece{pieces === 1 ? '' : 's'}
+        {(bins > 0 || !binSections) && ` · ${bins} bin${bins === 1 ? '' : 's'}`}
+        {binSections > 0 && ` · ${binSections} bin section${binSections === 1 ? '' : 's'}`}
         {lids > 0 && ` · ${lids} lid${lids === 1 ? '' : 's'}`}
         {trays > 0 && ` · ${trays} tray${trays === 1 ? '' : 's'}`}
         {dividers > 0 && ` · ${dividers} divider plate${dividers === 1 ? '' : 's'}`}

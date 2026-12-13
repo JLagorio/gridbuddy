@@ -21,7 +21,7 @@ import type { HoleSite } from './holes';
 
 /** Cell pitch of a half-grid drawer. */
 export const HALF_PITCH = GRID / 2;
-/** Widest / deepest bin in cells: 12 u, which is 24 cells on a half grid. */
+/** A bin may span up to 24 cells, or 12 u on a half grid. */
 export const MAX_CELLS = 24;
 
 /** How far the body reaches past the feet on each side, mm (X: left/right, Y: front/back). */

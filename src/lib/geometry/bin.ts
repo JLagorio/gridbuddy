@@ -1,4 +1,4 @@
-import { Scope, assertValid, toMeshData, type Manifold, type MeshData, type Wasm } from './kernel';
+import { Scope, assertValid, toMeshData, translateMesh, type Manifold, type MeshData, type Wasm } from './kernel';
 import {
   BASE_PROFILE,
   BASE_PROFILE_DEPTH,
@@ -10,7 +10,7 @@ import {
   LIP_SUPPORT_HEIGHT,
   WALL,
 } from './spec';
-import { extrudePolygon, loftRoundedRect, roundedRectRing } from './shapes';
+import { boxAt, extrudePolygon, loftRoundedRect, roundedRectRing } from './shapes';
 import {
   buildDividerInsert,
   compartmentPocketLayouts,
@@ -35,7 +35,7 @@ import {
   variantKeyParts,
   type BinVariantOptions,
 } from './variants';
-import { holeBosses, holeCutters, holeSites } from './holes';
+import { REFINED, holeBosses, holeCutters, holeSites } from './holes';
 import { clipToHollow, hollowFloor, isHollowBase } from './binbase';
 import { lipCavityKnots, lipNotches } from './lip';
 import { fingerSlides, wallCutouts, wallPattern } from './walls';
@@ -153,6 +153,25 @@ export interface BinCells {
   stretch?: BinStretch;
 }
 
+/** One printable rectangle of a bin, bounded by cell seams or the outer walls. */
+export interface BinSection {
+  /** Center relative to the assembled bin's center, in mm. */
+  x: number;
+  y: number;
+  /** Actual print footprint, allowing clearance only on the exterior edges. */
+  w: number;
+  d: number;
+  /** Zero-based position from the front left, and total number along each axis. */
+  col: number;
+  row: number;
+  cols: number;
+  rows: number;
+}
+
+function inSection(section: BinSection, x: number, y: number, reach = 0): boolean {
+  return Math.abs(x - section.x) <= section.w / 2 + reach && Math.abs(y - section.y) <= section.d / 2 + reach;
+}
+
 export function binCells(o: Pick<BinOptions, 'unitsX' | 'unitsY'>, cells?: Partial<BinCells> | null): BinCells {
   const fit = (arr: number[] | undefined, n: number) => Array.from({ length: n }, (_, k) => (arr?.[k] && arr[k] > 0 ? arr[k] : GRID));
   const out: BinCells = { x: fit(cells?.x, o.unitsX), y: fit(cells?.y, o.unitsY) };
@@ -258,7 +277,7 @@ export function binLabel(o: BinOptions, cells?: Partial<BinCells> | null): strin
  * edge cells; off-center by the stretch, if any), bin-centered, from z = 0 to
  * just above BASE_PROFILE_HEIGHT. None for flat bases. Containers use these too.
  */
-export function buildFeet(w: Wasm, s: Scope, o: Pick<BinOptions, 'unitsX' | 'unitsY' | 'base' | 'fitClearance'>, cells: BinCells): Manifold[] {
+export function buildFeet(w: Wasm, s: Scope, o: Pick<BinOptions, 'unitsX' | 'unitsY' | 'base' | 'fitClearance'>, cells: BinCells, section?: BinSection): Manifold[] {
   const feet: Manifold[] = [];
   if (o.base === 'flat') return feet;
   const { fx, fy } = stretchOffset(cells.stretch);
@@ -273,6 +292,8 @@ export function buildFeet(w: Wasm, s: Scope, o: Pick<BinOptions, 'unitsX' | 'uni
     for (let j = 0, y0 = fy - totalY / 2; j < o.unitsY; y0 += cells.y[j], j++) {
       const cw = cells.x[i];
       const cd = cells.y[j];
+      // The seams fall between feet. Build each foot only once across all the sections.
+      if (section && !inSection(section, x0 + cw / 2, y0 + cd / 2)) continue;
       feet.push(
         s.t(
           loftRoundedRect(w, x0 + cw / 2, y0 + cd / 2, cw - gap, cd - gap, BASE_TOP_RADIUS, [
@@ -290,9 +311,9 @@ export function buildFeet(w: Wasm, s: Scope, o: Pick<BinOptions, 'unitsX' | 'uni
 }
 
 /**
- * Build a bin centered on the origin in XY with its bottom at z = 0.
+ * Build a bin or a section of one, centered on the origin in XY with its bottom at z = 0.
  */
-export function buildBin(w: Wasm, input: BinOptions, cellsIn?: Partial<BinCells> | null): MeshData {
+export function buildBin(w: Wasm, input: BinOptions, cellsIn?: Partial<BinCells> | null, section?: BinSection): MeshData {
   const o = sanitizeBin(input);
   const cells = binCells(o, cellsIn);
   // Drawer units, parts boxes, … (containers/) build their own body.
@@ -311,7 +332,9 @@ export function buildBin(w: Wasm, input: BinOptions, cellsIn?: Partial<BinCells>
     const toolCuts = o.interior === 'cutouts';
     const hollow = isHollowBase(o.base) && !pockets && !toolCuts;
     // Holes only fit in full cells (flat bins have no feet to hold them); half-grid feet get one each.
-    const sites = binHoleSites(o, cells);
+    const allSites = binHoleSites(o, cells);
+    const reach = o.holes === 'refined' ? REFINED.slot : 0;
+    const sites = section ? allSites.filter((p) => inSection(section, p.x, p.y, reach)) : allSites;
     // Stretched bins (placement.ts): W × D is the body; the feet sit off its center by (fx, fy).
     const stretched = hasStretch(cells.stretch);
     const { fx, fy } = stretchOffset(cells.stretch);
@@ -319,7 +342,7 @@ export function buildBin(w: Wasm, input: BinOptions, cellsIn?: Partial<BinCells>
     const solids: Manifold[] = [];
 
     // 1. Base profile under every grid cell (sized to the cell, for partial edge cells); none for flat bins.
-    const feet = buildFeet(w, s, o, cells);
+    const feet = buildFeet(w, s, o, cells, section);
     const gap = GRID - BASE_TOP;
     const totalX = sum(cells.x);
     const totalY = sum(cells.y);
@@ -346,12 +369,13 @@ export function buildBin(w: Wasm, input: BinOptions, cellsIn?: Partial<BinCells>
     if (cut && slides.length) cut = s.t(cut.subtract(s.t(w.Manifold.union(slides))));
     if (cut && hollowCut) {
       const keep = holeBosses(w, s, o, sites, zFloor - 0.05);
+      const includeFoot = section ? (x: number, y: number) => inSection(section, x + fx, y + fy) : undefined;
       if (fx || fy) {
         // clipToHollow works around the feet's center: shift there and back.
         const toFeet = (m: Manifold) => s.t(m.translate([-fx, -fy, 0]));
-        const clipped = clipToHollow(w, s, o.base, cells, W + 2 * Math.abs(fx), D + 2 * Math.abs(fy), zFloor, toFeet(cut), keep.map(toFeet));
+        const clipped = clipToHollow(w, s, o.base, cells, W + 2 * Math.abs(fx), D + 2 * Math.abs(fy), zFloor, toFeet(cut), keep.map(toFeet), includeFoot);
         cut = s.t(clipped.translate([fx, fy, 0]));
-      } else cut = clipToHollow(w, s, o.base, cells, W, D, zFloor, cut, keep);
+      } else cut = clipToHollow(w, s, o.base, cells, W, D, zFloor, cut, keep, includeFoot);
     }
     // Pockets and tool cutouts of filled compartments.
     if (interior.after?.length) cut = s.t(w.Manifold.union(cut ? [cut, ...interior.after] : interior.after));
@@ -403,9 +427,30 @@ export function buildBin(w: Wasm, input: BinOptions, cellsIn?: Partial<BinCells>
     const holes = holeCutters(w, s, o, sites);
     if (holes.length) bin = s.t(bin.subtract(s.t(w.Manifold.union(holes))));
 
+    // Cut the finished bin and every inlay at the same planes. Only the original
+    // perimeter has walls and a lip. Extend past that perimeter to avoid cutting
+    // coplanar faces or trimming details on the outside of the bin.
+    let clip: Manifold | undefined;
+    if (section) {
+      const { x, y, w: width, d: depth, col, row, cols, rows } = section;
+      const x0 = col === 0 ? -W / 2 - 5 : x - width / 2;
+      const y0 = row === 0 ? -D / 2 - 5 : y - depth / 2;
+      const x1 = col === cols - 1 ? W / 2 + 5 : x + width / 2;
+      const y1 = row === rows - 1 ? D / 2 + 5 : y + depth / 2;
+      clip = s.t(boxAt(w, x0, y0, -1, x1, y1, top + 5));
+      // Where the outer feet meet the floor a large bin can have tiny edges
+      // whose endpoints coincide at float32 precision. Re-import the actual
+      // export coordinates so Manifold collapses those zero-area triangles.
+      const sectionBody = s.t(bin.intersect(clip));
+      assertValid(sectionBody, 'bin section');
+      const { positions, indices } = toMeshData(sectionBody);
+      bin = s.t(w.Manifold.ofMesh(new w.Mesh({ numProp: 3, vertProperties: positions, triVerts: indices })));
+      if (qrInlay) qrInlay = s.t(qrInlay.intersect(clip));
+    }
     assertValid(bin, 'bin');
     // Two-colour shadow board: a filament-2 floor in each tool pocket (shadowBoard.ts).
-    return shadowOverlay(w, s, o, W, D, topInfill, withQrInlay(labels.finish(toMeshData(bin)), qrInlay));
+    const mesh = shadowOverlay(w, s, o, W, D, topInfill, withQrInlay(labels.finish(toMeshData(bin), clip), qrInlay), clip);
+    return section ? translateMesh(mesh, -section.x, -section.y, 0) : mesh;
   } finally {
     s.dispose();
   }
@@ -420,7 +465,7 @@ export function sanitizeBin(o: BinOptions): BinOptions {
   return {
     ...o,
     ...(o.fitClearance ? { fitClearance: Math.round(Math.max(-0.2, Math.min(0.2, Number(o.fitClearance) || 0)) * 100) / 100 } : {}),
-    // Cells: up to 12 u, which is 24 cells on a half-grid drawer (the UI keeps full-grid bins to 12).
+    // Oversized bins and half-grid bins can both use the full cell count.
     unitsX: int(o.unitsX, 1, MAX_CELLS),
     unitsY: int(o.unitsY, 1, MAX_CELLS),
     heightUnits,

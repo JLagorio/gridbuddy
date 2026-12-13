@@ -23,7 +23,9 @@
 import type { PrintSetup } from './layout/plan';
 import type { GridLayout } from './layout/drawer';
 import type { CellRect } from './bins';
-import { MIN_HEIGHT_UNITS, binCells, binPrintSize, binTotalHeight, sanitizeBin, type BinCells, type BinOptions } from './geometry/bin';
+import { MIN_HEIGHT_UNITS, binCells, binPrintSize, binTotalHeight, sanitizeBin, type BinCells, type BinOptions, type BinSection } from './geometry/bin';
+import { FRONT_LABEL, frontLabelRaised } from './geometry/frontLabel';
+import { planBinSections } from './layout/binSections';
 import { activeContainer } from './geometry/containers';
 import { BAG_HEIGHT_MIN, sanitizeBagDispenser } from './geometry/containers/bagDispenser';
 import { hasLid, lidSize } from './geometry/lid';
@@ -39,6 +41,8 @@ export interface Bed {
   w: number;
   d: number;
   h: number;
+  /** The job accepts separate open sections of oversized bin bodies. */
+  splitBins?: boolean;
   /** The printer's name, for messages (usableBeds). */
   name?: string;
   /**
@@ -63,8 +67,9 @@ const bedList = (bed: Beds): readonly Bed[] => (Array.isArray(bed) ? (bed as rea
  * (`printerId`) it has the model's exclusion areas, kept clear by the gap
  * bins are packed with (the `spacing`, at least 2 mm).
  */
-export function usableBed(setup: Pick<PrintSetup, 'bedW' | 'bedD' | 'plateMargin' | 'maxH'> & Partial<Pick<PrintSetup, 'printerId' | 'spacing'>>): Bed {
+export function usableBed(setup: Pick<PrintSetup, 'bedW' | 'bedD' | 'plateMargin' | 'maxH'> & Partial<Pick<PrintSetup, 'printerId' | 'spacing' | 'splitBins'>>): Bed {
   const bed: Bed = { w: setup.bedW - 2 * setup.plateMargin, d: setup.bedD - 2 * setup.plateMargin, h: setup.maxH };
+  if (setup.splitBins) bed.splitBins = true;
   const exclude = setup.printerId ? bedExclusion(setup.printerId) : [];
   if (!exclude.length) return bed;
   const areas = clearAreas({ bedW: setup.bedW, bedD: setup.bedD, margin: setup.plateMargin, exclude, spacing: binSpacing(setup.spacing) });
@@ -84,7 +89,7 @@ function whereOnBed(areas: readonly BedRect[], bedW: number, bedD: number): stri
 /** Every printer's bed, named: what the editors hold bins to. */
 export function usableBeds(setup: PrintSetup): Bed[] {
   const names = printerNames(setup);
-  return jobPrinters(setup).map((p, i) => ({ ...usableBed({ ...p, spacing: setup.spacing }), name: names[i] }));
+  return jobPrinters(setup).map((p, i) => ({ ...usableBed({ ...p, spacing: setup.spacing, splitBins: setup.splitBins }), name: names[i] }));
 }
 
 /**
@@ -131,12 +136,31 @@ interface PartSize {
   h: number;
 }
 
+/** The same split drives the editor limits and the actual print plan. Never
+ * cut a container with its own construction, or a bin any printer takes whole. */
+export function binSections(opts: BinOptions, cells: Partial<BinCells> | null | undefined, beds: Beds): BinSection[] | undefined {
+  const list = bedList(beds);
+  if (!list.some((b) => b.splitBins) || activeContainer(opts)) return;
+  const h = binTotalHeight(opts);
+  const { w, d } = binPrintSize(opts, cells);
+  if (fitsBed(w, d, h, beds)) return;
+  const areas = list.filter((b) => b.splitBins && b.h + EPS >= h).flatMap((b) => b.clear ?? [b]);
+  return planBinSections(binCells(opts, cells), areas, frontLabelRaised(opts) ? FRONT_LABEL.raise : 0);
+}
+
 /** The printed parts a bin brings that could be big: its body, a stacking lid, a container's own parts. */
-function bigParts(opts: BinOptions, cellsIn: Partial<BinCells> | null | undefined): PartSize[] {
+function bigParts(opts: BinOptions, cellsIn: Partial<BinCells> | null | undefined, beds?: Beds): PartSize[] {
   const o = sanitizeBin(opts);
   const cells = binCells(o, cellsIn);
   const { w, d } = binPrintSize(o, cells);
   const out: PartSize[] = [{ name: 'bin', w, d, h: binTotalHeight(o) }];
+  // At the intersection of the widest column and deepest row is a real
+  // section at least as large as every other one. Only it needs a fit check.
+  const sections = beds && binSections(o, cells, beds);
+  if (sections) {
+    out[0].w = Math.max(...sections.map((s) => s.w));
+    out[0].d = Math.max(...sections.map((s) => s.d));
+  }
   const c = activeContainer(o);
   if (c) for (const p of c.def.parts?.(o, c.opts, cells) ?? []) out.push({ name: p.name.toLowerCase(), w: p.w, d: p.d, h: p.h });
   else if (hasLid(o)) out.push({ name: 'lid', ...lidSize(o, cells) });
@@ -145,7 +169,7 @@ function bigParts(opts: BinOptions, cellsIn: Partial<BinCells> | null | undefine
 
 /** How far the bin's worst part overshoots the bed, mm (0 = everything fits). */
 export function bedOvershoot(opts: BinOptions, cells: Partial<BinCells> | null | undefined, bed: Beds): number {
-  return Math.max(0, ...bigParts(opts, cells).map((p) => partOvershoot(p.w, p.d, p.h, bed)));
+  return Math.max(0, ...bigParts(opts, cells, bed).map((p) => partOvershoot(p.w, p.d, p.h, bed)));
 }
 
 export function placedOvershoot(layout: GridLayout, b: PlacedBin, bed: Beds): number {
@@ -166,7 +190,7 @@ export function externalOvershoot(b: Pick<PlacedBin, 'external'>, bed: Beds): nu
 
 /** Footprint and height overshoot of the bin's worst parts, separately. */
 function overshoots(layout: GridLayout, b: PlacedBin, bed: Bed): { flat: number; tall: number } {
-  const parts = bigParts(b.opts, binCellsAt(layout, b));
+  const parts = bigParts(b.opts, binCellsAt(layout, b), bed);
   return {
     flat: Math.max(0, ...parts.map((p) => partOvershoot(p.w, p.d, 0, bed))),
     tall: Math.max(0, ...parts.map((p) => p.h - bed.h)),
@@ -183,9 +207,10 @@ export function bedProblem(
   fmt: (mm: number) => string = (mm) => `${r1(mm)} mm`,
 ): string | null {
   const list = bedList(beds);
-  if (list.length > 1) return bedsProblem(bigParts(opts, cells), list, fmt);
+  const parts = bigParts(opts, cells, beds);
+  if (list.length > 1) return bedsProblem(parts, list, fmt);
   const bed = list[0];
-  for (const p of bigParts(opts, cells)) {
+  for (const p of parts) {
     const what = p.name === 'bin' ? 'This bin' : `Its ${p.name}`;
     if (flatOn(p.w, p.d, bed) > EPS) return `${what} is ${fmt(p.w)} × ${fmt(p.d)}: too big for the print bed, which takes ${fmt(bed.w)} × ${fmt(bed.d)} inside the edge margin.`;
     if (flatOvershoot(p.w, p.d, bed) > EPS) return `${what} is ${fmt(p.w)} × ${fmt(p.d)}: ${notClear(bed, fmt)}`;

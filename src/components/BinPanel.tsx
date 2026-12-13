@@ -4,6 +4,7 @@ import { Group, LengthInput, Section, Segmented, Select, Slider, Stepper, Toggle
 import { binLabel, type BinCells, type BinOptions } from '../lib/geometry/bin';
 import { hasLid } from '../lib/geometry/lid';
 import { canPlace, withBlocked } from '../lib/bins';
+import { MAX_BIN_UNITS } from '../lib/binLayout';
 import { binCellsAt, binSpec, binStretched, binUnitsText, lidSpec, type PlacedBin, type PrintJob } from '../lib/project';
 import { MAX_CELLS, MAX_STRETCH, STRETCH_SIDES, STRETCH_Z, hasStretch, stretchOf, type BinStretch } from '../lib/geometry/placement';
 import { STRETCH_LABEL, autoStretch, effectiveStretch, stretchRoom } from '../lib/layout/stretch';
@@ -25,7 +26,7 @@ import { InsertFields, insertStatus, insertsActive } from './InsertFields';
 import { binTotalHeight, binCells } from '../lib/geometry/bin';
 import { activeContainer, containerDefs, type ContainerKind } from '../lib/geometry/containers';
 import { containerFields } from './containers';
-import { bedCount, bedOvershoot, bedProblem, fitStretch, maxUnitsAlong, placedOvershoot, shrinkToBed, usableBeds, type Beds } from '../lib/bedfit';
+import { bedCount, bedOvershoot, bedProblem, binSections, fitStretch, maxUnitsAlong, placedOvershoot, shrinkToBed, usableBeds, type Beds } from '../lib/bedfit';
 import { findPrinter } from '../lib/printers';
 import { sanitizeBin } from '../lib/geometry/bin';
 import { usesToolCompartments } from '../lib/geometry/compartments';
@@ -254,6 +255,7 @@ export function BinPanel({ job }: { job: PrintJob }) {
   const newBin = useStore((s) => s.newBin);
   const updateBin = useStore((s) => s.updateBin);
   const setNewBin = useStore((s) => s.setNewBin);
+  const setSetup = useStore((s) => s.setSetup);
   const fillEmpty = useStore((s) => s.fillEmpty);
   const clearBins = useStore((s) => s.clearBins);
   const setUI = useStore((s) => s.setUI);
@@ -272,6 +274,7 @@ export function BinPanel({ job }: { job: PrintJob }) {
   const many = selIds.length > 1;
   const { nx, ny } = job.layout;
   const half = !!job.layout.halfGrid;
+  const unitLimit = setup.splitBins ? MAX_CELLS : MAX_BIN_UNITS;
 
   const changeSelected = (p: Partial<BinOptions>) => {
     if (!sel) return;
@@ -347,6 +350,8 @@ export function BinPanel({ job }: { job: PrintJob }) {
   const one = sel && !many ? sel : null;
   const cells = sel ? binCellsAt(job.layout, sel) : undefined;
   const container = activeContainer(opts);
+  const sections = one ? binSections(opts, cells, bed) : undefined;
+  const uniform = sections && !cells && opts.unitsX % sections[0].cols === 0 && opts.unitsY % sections[0].rows === 0;
   const stacked = !!one && (!!one.on || bins.some((b) => b.on === one.id));
   // Vase-mode bins don't stretch: one wall can't print the overhang.
   const stretchable = !!one && one.opts.container !== 'bagDispenser' && !isVaseBin(one.opts)
@@ -428,6 +433,33 @@ export function BinPanel({ job }: { job: PrintJob }) {
         <Find id="type">
           <ContainerTypeField opts={opts} onChange={onChange} half={half} single={!!one} />
         </Find>
+        {!container && (
+          <Find id="split-bins">
+            <Toggle
+              label="Split oversized bins"
+              checked={!!setup.splitBins}
+              onChange={(splitBins) => {
+                setSizeError(null);
+                setSetup({ splitBins });
+              }}
+              hint="Applies across this project. Sections meet along grid lines with no extra walls. Lids still need to fit the print bed."
+            />
+            {setup.splitBins && (
+              <div className="field-hint">
+                Grid {binUnitsText(job.layout, { unitsX: nx, unitsY: ny })} u.{' '}
+                <button type="button" className="link" onClick={() => setUI({ tab: 'drawer' })}>Change grid size</button>
+              </div>
+            )}
+            {sections && (
+              <div className="field-hint" role="status">
+                <b>{sections.length} sections</b>
+                {uniform ? ` of ${opts.unitsX / sections[0].cols}×${opts.unitsY / sections[0].rows} u each` : ` (${sections[0].cols} across × ${sections[0].rows} deep)`}.
+                {' '}Dashed lines mark the seams.{' '}
+                <button type="button" className="link" onClick={() => printBins(selIds)}>Print sections</button>
+              </div>
+            )}
+          </Find>
+        )}
         {one && opts.container !== 'bagDispenser' && (
           <Find id="size">
             {half ? (
@@ -437,8 +469,8 @@ export function BinPanel({ job }: { job: PrintJob }) {
               </div>
             ) : (
               <div className="row2">
-                <Stepper label="Width" value={one.opts.unitsX} min={1} max={maxUnitsAlong(job.layout, one, 'x', bed, 12)} suffix="u" onChange={(unitsX) => onChange({ unitsX })} />
-                <Stepper label="Depth" value={one.opts.unitsY} min={1} max={maxUnitsAlong(job.layout, one, 'y', bed, 12)} suffix="u" onChange={(unitsY) => onChange({ unitsY })} />
+                <Stepper label="Width" value={one.opts.unitsX} min={1} max={maxUnitsAlong(job.layout, one, 'x', bed, unitLimit)} suffix="u" onChange={(unitsX) => onChange({ unitsX })} />
+                <Stepper label="Depth" value={one.opts.unitsY} min={1} max={maxUnitsAlong(job.layout, one, 'y', bed, unitLimit)} suffix="u" onChange={(unitsY) => onChange({ unitsY })} />
               </div>
             )}
           </Find>
@@ -551,7 +583,7 @@ export function BinPanel({ job }: { job: PrintJob }) {
             <SaveToMyBinsForm />
             {one && opts.container !== 'bagDispenser' && (
               <div className="field">
-                <span className="field-label">{busy ? 'Building…' : 'Download this bin'}</span>
+                <span className="field-label">{busy ? 'Building…' : sections ? 'Download whole bin (unsplit)' : 'Download this bin'}</span>
                 <div className="button-row download-row">
                   <button onClick={() => downloadSelected()} disabled={busy}>
                     .3mf
@@ -568,7 +600,9 @@ export function BinPanel({ job }: { job: PrintJob }) {
                     </button>
                   )}
                 </div>
-                <div className="field-hint">To print everything at once, use Print plates.</div>
+                <div className="field-hint">
+                  {sections ? 'Use Print just this to export the individual sections.' : 'To print everything at once, use Print plates.'}
+                </div>
               </div>
             )}
           </Section>

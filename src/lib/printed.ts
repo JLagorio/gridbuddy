@@ -195,17 +195,28 @@ export function recordParts(rec: PrintedRecord, job: PrintJob, keys: readonly st
 
 export const resetParts = (rec: PrintedRecord, job: PrintJob, keys: readonly string[]) => countParts(rec, job, keys, -1);
 
-/** Bins of a drawer's job with something to show: printed, or printed before and changed since. */
-export function binPrintMarks(job: PrintJob, rec: PrintedRecord): Record<string, 'printed' | 'changed'> {
-  const out: Record<string, 'printed' | 'changed'> = {};
+export type BinPrintMark = 'printed' | 'partial' | 'changed';
+
+/** One mark per bin in a drawer, even when its sections print on separate plates. */
+export function binPrintMarks(job: PrintJob, rec: PrintedRecord): Record<string, BinPrintMark> {
+  const out: Record<string, BinPrintMark> = {};
   if (!hasPrints(rec)) return out;
-  const covered = coveredParts(job, rec);
+  const covered = allPrintedOn(job, rec);
+  // A resize or printer change can turn a single bin into sections or vice versa.
+  const previous = new Set(Object.keys(rec.parts).map((k) => k.replace(/:section:\d+:\d+$/, '')));
+  const counts = new Map<string, { total: number; done: number }>();
   for (const part of Object.values(job.parts)) {
-    if (part.kind !== 'bin') continue;
-    const id = localKey(part).slice('bin:'.length);
-    const was = rec.parts[partId(part)];
-    if (covered.has(part.key)) out[id] = 'printed';
-    else if (was && was !== fingerprint(part.meshKey)) out[id] = 'changed';
+    if (part.kind !== 'bin' || !localKey(part).startsWith('bin:')) continue;
+    const id = part.bin ?? localKey(part).slice('bin:'.length);
+    const count = counts.get(id) ?? { total: 0, done: 0 };
+    count.total++;
+    if (covered.has(part.key)) count.done++;
+    counts.set(id, count);
+  }
+  for (const [id, count] of counts) {
+    if (count.done === count.total) out[id] = 'printed';
+    else if (count.done) out[id] = 'partial';
+    else if (previous.has(partId({ key: `bin:${id}`, drawer: job.drawers[0]?.id }))) out[id] = 'changed';
   }
   return out;
 }

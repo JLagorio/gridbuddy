@@ -29,6 +29,8 @@ export interface PrintSetup {
   /** Gap between parts sharing a plate, mm. */
   spacing: number;
   splitStyle: SplitStyle;
+  /** Cut oversized bin bodies on cell boundaries, keeping their interiors open. */
+  splitBins?: boolean;
   /** Allow cuts inside the solid margin (otherwise only when unavoidable). */
   splitMargins: boolean;
   /** Put several baseplate pieces on one plate when they fit. */
@@ -95,6 +97,7 @@ export const DEFAULT_SETUP: PrintSetup = {
  */
 export function cleanSetup(saved: Partial<PrintSetup> | null | undefined, base: PrintSetup = DEFAULT_SETUP): PrintSetup {
   const s = { ...base, ...(saved ?? {}) } as PrintSetup;
+  if (s.splitBins !== true) delete s.splitBins;
   const price = (v: unknown, max: number) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.min(v, max) : undefined);
   s.filamentPrice = price(s.filamentPrice, 100000) ?? DEFAULT_SETUP.filamentPrice;
   s.kwhPrice = price(s.kwhPrice, 1000) ?? 0;

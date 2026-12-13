@@ -4,7 +4,7 @@ import { binRect, canPlace, type CellRect } from './bins';
 import { bagFootprintFits } from './bagFit';
 import type { GridLayout } from './layout/drawer';
 
-/** Bins never get wider or deeper than this (see sanitizeBin). */
+/** One-piece authoring limit in grid units. Split bins can use all MAX_CELLS. */
 export const MAX_BIN_UNITS = 12;
 
 /** Smallest cell rect covering all the bins. */

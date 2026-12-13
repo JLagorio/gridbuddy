@@ -79,11 +79,13 @@ export function clipToHollow(
   zFloor: number,
   cut: Manifold,
   keep: Manifold[],
+  includeFoot?: (x: number, y: number) => boolean,
 ): Manifold {
   const levels = pocketLevels(base);
   const gap = GRID - BASE_TOP;
   const parts: Manifold[] = [];
   for (const c of cellRects(cells)) {
+    if (includeFoot && !includeFoot(c.cx, c.cy)) continue;
     const p = cellPocket(w, c.cx, c.cy, (c.cw - gap) / 2, (c.cd - gap) / 2, levels);
     if (p) parts.push(s.t(p));
   }
