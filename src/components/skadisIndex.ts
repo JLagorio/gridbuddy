@@ -56,7 +56,7 @@ export const SKADIS_INDEX: FindEntry[] = [
         id: 'skadis-join',
         title: 'Join the tiles with',
         when: 'with rectangle tiles, or hexagons built from tiles',
-        words: ['join', 'joint', 'connector', 'connect', 'dovetail', 'tab', 'puzzle', 'plate', 'pin', 'interlock', 'glue', 'seam', 'line up', 'align'],
+        words: ['join', 'joint', 'connector', 'connect', 'dovetail', 'tab', 'puzzle', 'plate', 'snap', 'clip', 'clover', 'pin', 'interlock', 'glue', 'seam', 'line up', 'align'],
       },
       {
         id: 'skadis-hang',

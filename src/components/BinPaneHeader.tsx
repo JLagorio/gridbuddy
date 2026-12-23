@@ -25,10 +25,10 @@ export function BinPaneHeader() {
     <div className="pane-head">
       <div className="pane-title">
         {showing === 'drawer'
-          ? 'Layout — drag to draw bins'
+          ? 'Layout'
           : showing === 'cutouts'
-            ? 'Tool cutouts — drag tools into the bin'
-            : 'Compartments — click inside the bin to add a wall'}
+            ? 'Drag tools into the bin'
+            : 'Click to add walls'}
       </div>
       {showing === 'drawer' && <ExternalBinHeaderButton />}
       <Segmented

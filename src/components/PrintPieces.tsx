@@ -33,7 +33,7 @@ export function PrintPieces({ job, busy, download }: { job: PrintJob; busy: bool
       </div>
       {job.picked !== undefined && <p className="small" role="status">{selected.length} of {keys.length} pieces selected. This includes selected pieces previously printed; “Only what’s changed” applies again when you choose Print everything.</p>}
       <details className="piece-picker" open={job.picked !== undefined || query ? true : undefined}>
-        <summary>Choose, download or record individual pieces ({keys.length})</summary>
+        <summary>All pieces ({keys.length}): download or mark each</summary>
         <TextInput label="Find a piece" value={search} onChange={(text) => { setSearch(text); setLimit(100); }} placeholder="Piece 2, lid, hook…" />
         <div className="button-row">
           <button disabled={!matches.length} onClick={() => pick([...new Set([...selected, ...matches])])}>Select {query ? 'matches' : 'all'}</button>

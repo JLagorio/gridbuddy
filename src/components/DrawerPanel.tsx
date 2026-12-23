@@ -232,7 +232,7 @@ export function DrawerPanel({ job }: { job: PrintJob }) {
                   onChange={(values) => setDrawer({ [samples]: values })} />;
               })}
               <div className="field-hint drawer-measurements">
-                Measure at the floor (e.g. 2′ 4″ 3/8). If the drawer tapers, add measurements. The smallest sets the size.{' '}
+                Measure at the floor{units === 'in' ? ' (e.g. 2′ 4″ 3/8)' : ''}. If the drawer tapers, add measurements. The smallest sets the size.{' '}
                 {drawerAxes.map((axis) => {
                   const samples = `${axis}Samples` as const;
                   return <button key={axis} className="link" onClick={() => setDrawer({ [samples]: [...drawer[samples], drawer[axis]] })}>+ {axis}</button>;
@@ -264,7 +264,7 @@ export function DrawerPanel({ job }: { job: PrintJob }) {
               label="Inside height (optional)"
               value={drawer.height}
               allowEmpty
-              placeholder="e.g. 3 1/2"
+              placeholder={units === 'in' ? 'e.g. 3 1/2' : 'e.g. 90'}
               onChange={(height) => setDrawer({ height })}
               hint={
                 drawer.height > 0

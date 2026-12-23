@@ -1,4 +1,8 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DownloadNotice } from '../src/components/DownloadNotice';
+import * as downloads from '../src/state/downloads';
 import { canSaveDownloadAs, dismissDownload, prepareDownload, retryDownload, saveDownloadAs, useDownloads } from '../src/state/downloads';
 
 import { publishDownload } from '../src/lib/downloadTransport';
@@ -10,7 +14,7 @@ const bytes = new TextEncoder().encode('printable model bytes');
 type PickerOptions = { suggestedName: string; types: { accept: Record<string, string[]> }[] };
 type Sink = { write(blob: Blob): Promise<void>; close(): Promise<void>; abort?(): Promise<void> };
 type Handle = { createWritable(): Promise<Sink> };
-let links: { filename: string; url: string }[];
+let links: { download: string | undefined; url: string }[];
 let clickError: Error | null;
 
 beforeEach(() => {
@@ -32,10 +36,10 @@ beforeEach(() => {
   vi.stubGlobal('document', {
     body: { appendChild() {} },
     createElement: () => ({
-      href: '', download: '',
+      href: '', download: undefined as string | undefined,
       click() {
         if (clickError) throw clickError;
-        links.push({ filename: this.download, url: this.href });
+        links.push({ download: this.download, url: this.href });
       },
       remove() {},
     }),
@@ -159,6 +163,17 @@ describe('prepared downloads', () => {
 });
 
 describe('saving a prepared download', () => {
+  it('renders a normal link so Chrome sends the file request to the service worker', async () => {
+    const file = await ready();
+    // Server rendering normally reads the initial (empty) Zustand snapshot.
+    const snapshot = vi.spyOn(downloads, 'useDownloads').mockReturnValue(useDownloads.getState());
+    try {
+      const html = renderToStaticMarkup(createElement(DownloadNotice));
+      expect(html).toContain(`href="${file.url}"`);
+      expect(html).not.toMatch(/<a\b[^>]*\sdownload[=\s>]/);
+    } finally { snapshot.mockRestore(); }
+  });
+
   it('opens the picker synchronously with the real filename and extension, then saves those bytes', async () => {
     const file = await ready();
     let opened: PickerOptions | undefined;
@@ -218,12 +233,12 @@ describe('saving a prepared download', () => {
     expect(useDownloads.getState()).toMatchObject({ current: { filename: 'new.stl' }, status: 'ready', error: null });
   });
 
-  it('requests a named download only on the explicit save action when native saving is unavailable', async () => {
+  it('uses the same normal navigation on an explicit save without a native picker', async () => {
     const file = await ready();
     expect(canSaveDownloadAs()).toBe(false);
     expect(links).toEqual([]);
     expect(await saveDownloadAs()).toBe('downloaded');
-    expect(links).toEqual([{ filename: 'gridfit-board.3mf', url: file.url }]);
+    expect(links).toEqual([{ download: undefined, url: file.url }]);
     expect(useDownloads.getState()).toMatchObject({ current: expect.objectContaining({ id: file.id }), status: 'ready', error: null });
     expect(await (await fetch(file.url!)).text()).toBe('printable model bytes');
   });

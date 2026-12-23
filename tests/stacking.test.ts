@@ -28,7 +28,8 @@ import {
 } from '../src/lib/stacking';
 import { canPlace, occupancy } from '../src/lib/bins';
 import { switchHalfGrid } from '../src/lib/layout/halfgrid';
-import { binEntries, drawerMaps, searchInventory } from '../src/lib/inventory';
+import { binEntries, searchInventory } from '../src/lib/inventory';
+import { drawerMaps } from '../src/lib/drawerMap';
 import { billOfMaterials } from '../src/lib/bom';
 import { encodeProject, decodeProject } from '../src/lib/share';
 import { drawerAssemblies } from '../src/lib/export/step';

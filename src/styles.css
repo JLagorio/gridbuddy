@@ -7,7 +7,8 @@
   --border-strong: #3a4250;
   --text: #e7e9ec;
   --muted: #98a1ae;
-  --faint: #6b7380;
+  /* Hints and units: 4.5:1 or better on every panel. */
+  --faint: #8b94a2;
   --accent: #f5a524;
   --accent-ink: #1a1305;
   --accent-soft: rgba(245, 165, 36, 0.14);
@@ -180,6 +181,26 @@ button.wide {
   gap: 8px;
   min-width: 0;
 }
+.topbar-status .chip {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Long names shorten the chips before the bar takes a second row. */
+@media (min-width: 1251px) {
+  .topbar-status {
+    flex: 1 1 480px;
+    justify-content: flex-end;
+  }
+  .topbar-status > :not(.chip) {
+    flex-shrink: 0;
+  }
+  /* The printer's gives way before the plate count. */
+  .topbar-status > .chip-printer {
+    flex-shrink: 50;
+    min-width: 60px;
+  }
+}
 .chip {
   font-size: 12px;
   color: var(--muted);
@@ -217,7 +238,7 @@ button.wide {
   position: absolute;
   top: calc(100% + 6px);
   left: 0;
-  z-index: 20;
+  z-index: 50;
   width: 280px;
   background: var(--panel);
   border: 1px solid var(--border-strong);
@@ -267,6 +288,22 @@ button.wide {
 .drawer-menu-actions button {
   padding: 6px 8px;
   font-size: 12.5px;
+}
+.drawer-menu-actions.three {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+.drawer-menu-head {
+  margin: 10px 3px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.drawer-menu-head + .drawer-menu-actions {
+  border-top: none;
+  margin-top: 0;
+  padding-top: 0;
 }
 .drawer-picks {
   display: grid;
@@ -598,6 +635,11 @@ button.wide {
   flex-direction: column;
   gap: 11px;
 }
+/* The gap spaces them. */
+.section-body > p {
+  margin: 0;
+  text-wrap: pretty;
+}
 .section-head .segmented button {
   padding: 3px 9px;
   font-size: 12px;
@@ -616,6 +658,14 @@ button.wide {
 .field-hint {
   font-size: 12px;
   color: var(--faint);
+  text-wrap: pretty;
+}
+/* What a new bin's size warnings are for, shown with them (BinPanel.tsx). */
+.new-size-note {
+  display: none;
+}
+.field-error ~ .new-size-note {
+  display: block;
 }
 .field-error {
   font-size: 12.5px;
@@ -687,6 +737,10 @@ button.wide {
   border-radius: 7px;
   padding: 2px;
   gap: 2px;
+}
+/* Choices too long for one row take a second, not the space beside the panel. */
+.section-body .segmented {
+  flex-wrap: wrap;
 }
 .segmented button {
   flex: 1;
@@ -856,6 +910,7 @@ details.advanced[open] > .field-hint {
   color: var(--faint);
 }
 .summary dd {
+  text-wrap: pretty;
   margin: 0;
   font-variant-numeric: tabular-nums;
 }
@@ -3193,6 +3248,16 @@ details.option-group[open] summary > span::before {
   .drawer-current {
     max-width: 150px;
   }
+  /* As wide as the screen, over the search button in the bar's second row. */
+  .drawer-menu {
+    position: fixed;
+    top: 56px;
+    left: 10px;
+    right: 10px;
+    width: auto;
+    max-height: calc(100dvh - 130px);
+    overflow: auto;
+  }
   .topbar,
   .topbar-status {
     gap: 6px;
@@ -3203,6 +3268,7 @@ details.option-group[open] summary > span::before {
     gap: 0;
   }
   .pane-head {
+    flex-wrap: wrap;
     justify-content: flex-start;
     padding: 6px 10px 0;
   }

@@ -5,6 +5,8 @@
 .projects-overlay { z-index: 200; }
 .project-dialog { width: min(760px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; }
 .project-dialog p { line-height: 1.5; }
+/* Fields one under another in the setup steps. */
+.project-dialog > :is(.field, .row2, .row3, .toggle-field) + :is(.field, .row2, .row3, .toggle-field) { margin-top: 12px; }
 .project-actions { margin: 16px 0; }
 .project-warning { background: #a5681820; border: 1px solid #c58b4955; padding: 12px; border-radius: 8px; }
 .project-warning p { margin-top: 0; }

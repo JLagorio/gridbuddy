@@ -6,6 +6,7 @@
  * does with the first board, and with it the planning of boards built from
  * tiles (geometry/skadisTiles.ts): none of it is on the first screen.
  */
+import { count } from './units';
 import type { EnclosureHardware, EnclosurePart, EnclosurePartPlan, EnclosurePlan, EnclosureSceneItem, SkadisInfo, planEnclosure } from './enclosures';
 import { packPieces, skadisAreas } from './enclosures';
 import { boardBaseplate, setSkadisBoardPlanner } from './skadisBoards';
@@ -23,9 +24,14 @@ import {
   skadisCapPart,
   skadisGap,
   skadisPlatePart,
+  skadisSnapPart,
   skadisSpacerPart,
   skadisTileSpecs,
+  snapSize,
+  snapsBetween,
+  snapsFit,
   tileBounds,
+  type SkadisOptions,
   type SkadisPlan,
   type SkadisRimPart,
 } from './geometry/skadis';
@@ -40,6 +46,12 @@ import type { BaseplatePlan, PrintSetup } from './layout/plan';
 import type { PieceDef } from './layout/split';
 
 const r1 = (v: number) => Math.round(v * 10) / 10;
+
+/** " (left half)" for a hexagon cut to a part. */
+function partName(plan: SkadisPlan, o: SkadisOptions, i: number): string {
+  const part = o.parts?.[String(plan.grid?.at[i])];
+  return part ? ` (${part.replace('-', ' ')} ${part.includes('-') ? 'quarter' : 'half'})` : '';
+}
 
 /** A tile as a floor piece. */
 const pieceOfTile = (t: SkadisPlan['tiles'][number]): PieceDef => ({
@@ -63,7 +75,8 @@ const pieceOfTile = (t: SkadisPlan['tiles'][number]): PieceDef => ({
  * turned over for it (EnclosureScene.pieceTurn).
  */
 export function planSkadisBoard(d: Parameters<typeof planEnclosure>[0], layout: GridLayout, setup: PrintSetup): EnclosurePlan {
-  const raw = plannedSkadis(sanitizeSkadis(d.drawer.skadis));
+  const asked = sanitizeSkadis(d.drawer.skadis);
+  const raw = plannedSkadis(asked);
   const plan = planSkadis(raw, skadisAreas(setup));
   // Built from tiles, the board is as big as they make it.
   const o = { ...raw, width: plan.W, height: plan.H };
@@ -71,6 +84,14 @@ export function planSkadisBoard(d: Parameters<typeof planEnclosure>[0], layout: 
   const pieces = plan.tiles.map(pieceOfTile);
   const bounds = specs.map(tileBounds);
   const warnings = [...plan.warnings];
+  if (asked.join === 'snap' && raw.join !== 'snap')
+    warnings.push(
+      !snapsBetween(raw)
+        ? `Snap connectors don’t fit between a dense pattern’s slots at a ${raw.pitch} mm step: other joints are used where they fit. For even joints pick the Skådis or Square pattern.`
+        : snapsFit(raw.thickness)
+        ? 'Snap connectors need hexagons that touch (Continuous insert grid). Joint plates are used where they fit.'
+        : `A ${raw.thickness} mm board is too thin for snap connectors (${SKADIS.snap.t + SKADIS.snap.minFloor} mm at least). Joint plates are used where they fit.`,
+    );
   if (plan.error) warnings.push(plan.error);
   const byId = new Map(pieces.map((p, i) => [p.id, i]));
   const sizeOfPiece = (p: PieceDef) => bounds[byId.get(p.id)!];
@@ -93,8 +114,11 @@ export function planSkadisBoard(d: Parameters<typeof planEnclosure>[0], layout: 
   const parts: EnclosurePartPlan[] = [];
   const views: EnclosurePlan['views'] = [];
   const items: EnclosureSceneItem[] = [];
-  const plates = plan.joints.filter((j) => j.kind === 'plate');
-  const tabs = plan.joints.length - plates.length;
+  const across = plan.joints.filter((j) => j.kind === 'plate');
+  const tabs = plan.joints.length - across.length;
+  // Across the seams on the back: plates, or snap connectors.
+  const snaps = o.join === 'snap' ? across : [];
+  const plates = o.join === 'snap' ? [] : across;
   // Screws into the wall, and into the parts it hangs from.
   const screws = plan.mounts.filter((m) => m.screw && !m.hang);
   const hangScrews = plan.mounts.filter((m) => m.hang).length;
@@ -116,11 +140,13 @@ export function planSkadisBoard(d: Parameters<typeof planEnclosure>[0], layout: 
   const group =
     plan.rim.length || onto || covered.length
       ? 'Board parts'
-      : plates.length && spacers.length
-        ? 'Joint plates & spacers'
-        : plates.length
-          ? 'Joint plates'
-          : 'Standoff spacers';
+      : across.length && spacers.length
+        ? `${snaps.length ? 'Snap connectors' : 'Joint plates'} & spacers`
+        : snaps.length
+          ? 'Snap connectors'
+          : plates.length
+            ? 'Joint plates'
+            : 'Standoff spacers';
   if (plates.length) {
     const plate = skadisPlatePart(o);
     const part: EnclosurePart = { kind: 'skadisPlate', plate };
@@ -136,6 +162,28 @@ export function planSkadisBoard(d: Parameters<typeof planEnclosure>[0], layout: 
         x: j.x - plate.size / 2,
         y: j.y - plate.size / 2,
         z: back + SKADIS.plate.pocket - plate.t,
+        ...size,
+        role: 'joint',
+        when: 'always',
+        ...(tile ? { col: tile.col, row: tile.row } : {}),
+      });
+    });
+  }
+  if (snaps.length) {
+    const snap = skadisSnapPart();
+    const part: EnclosurePart = { kind: 'skadisSnap', snap };
+    const meshKey = `skadissnap|${JSON.stringify(snap)}`;
+    const size = snapSize(snap);
+    snaps.forEach((j, i) => {
+      parts.push({ key: `snapconnector:${i + 1}`, name: `Snap connector ${i + 1}`, kind: 'enclosure', part, meshKey, ...size, group });
+      // Flush in the back.
+      const tile = plan.tiles.find((t) => j.x >= t.x0 - 1e-6 && j.x <= t.x1 + 1e-6 && j.y >= t.y0 - 1e-6 && j.y <= t.y1 + 1e-6);
+      items.push({
+        id: `skadis-snap-${i}`,
+        meshKey,
+        x: j.x - size.w / 2,
+        y: j.y - size.d / 2,
+        z: back,
         ...size,
         role: 'joint',
         when: 'always',
@@ -228,6 +276,7 @@ export function planSkadisBoard(d: Parameters<typeof planEnclosure>[0], layout: 
   const screwItem = `Countersunk screws ⌀${o.screw} × ${long} mm or longer (Skådis board)`;
   const magnets = specs.reduce((n, s) => n + (s.magnets?.length ?? 0), 0);
   const steps: string[] = [];
+  const snapStep = `Lay the tiles face down, edge to edge, and press the ${snaps.length === 1 ? 'snap connector' : `${snaps.length} snap connectors`} into the back across the seams, flush, either way up: no glue, and they push out again from a loose edge.`;
   if (pieces.length) {
     steps.push(
       `Skådis board: ${pieces.length} ${what}${pieces.length === 1 ? '' : 's'}, ${hex && plan.grid && !o.continuous ? 'all alike: any goes in any place on this map' : 'numbered on the back as on this map'}.`,
@@ -236,7 +285,8 @@ export function planSkadisBoard(d: Parameters<typeof planEnclosure>[0], layout: 
       if (tabs) steps.push('Lay the tiles face down in order and slide the dovetail tabs into their sockets, a row at a time.');
       if (plates.length)
         steps.push(`Press the ${plates.length} joint plates into the pockets across the seams (pins down); a drop of glue in each makes it one board.`);
-      if (!tabs && !plates.length) steps.push('The tiles are not joined: screw each one up on its own, edge to edge.');
+      if (snaps.length) steps.push(snapStep);
+      if (!tabs && !across.length) steps.push('The tiles are not joined: screw each one up on its own, edge to edge.');
     }
     if (magnets) steps.push(`Glue ${magnets} magnets into the pockets on the back, all the same way up.`);
     if (o.frame === 'led') steps.push('Stick the LED strip in the channel round the back edge, LEDs to the wall.');
@@ -262,6 +312,7 @@ export function planSkadisBoard(d: Parameters<typeof planEnclosure>[0], layout: 
           ? `Press the ${plates.length === 1 ? 'joint plate' : `${plates.length} joint plates`} into the pockets across the gaps between hexagons side by side (pins down, a drop of glue in each): they hold them in line, so a part can span two.`
           : `Hang the hexagons ${o.hexGap} mm apart and in line, as on the map: their slots are on one lattice, so a part can span two side by side.`,
       );
+    if (hex && snaps.length) steps.push(snapStep);
     if (covered.length) steps.push(`Push a cover onto each of the ${covered.length} screw heads: its legs click into the groove round the hole.`);
     if (onto) steps.push(`Screw the ${onto} on from the front, through the ${hangScrews} holes in the board.`);
     if (o.hang === 'cleat') steps.push('Screw the wall cleat level to the wall, its sloping edge up, and hang the board on it.');
@@ -278,6 +329,7 @@ export function planSkadisBoard(d: Parameters<typeof planEnclosure>[0], layout: 
     slots: plan.slots,
     tabs,
     plates: plates.length,
+    ...(snaps.length ? { snaps: snaps.length } : {}),
     mounts: plan.mounts.length,
     screws: screws.length + hangScrews,
     tileW: bounds.length ? r1(Math.max(...bounds.map((b) => b.w))) : 0,
@@ -314,7 +366,7 @@ export function planSkadisBoard(d: Parameters<typeof planEnclosure>[0], layout: 
         w: b.w,
         d: b.d,
         h: b.h,
-        name: `Skådis ${what} ${p.id}`,
+        name: `Skådis ${what} ${p.id}${partName(plan, o, i)}`,
         meshKey: `skadis|${JSON.stringify(tile)}`,
       };
     },
@@ -354,11 +406,12 @@ function skadisMap(plan: SkadisPlan, info: SkadisInfo, o: ReturnType<typeof sani
     );
   else
     lines.push(
-      `Board: ${r1(o.width)} × ${r1(o.height)} mm in ${g ? `${plan.tiles.length} tiles of ${r1(g.q[0])} × ${r1(g.r[1])} mm` : `${plan.cols} × ${plan.rows} tiles`}`,
+      `Board: ${r1(o.width)} × ${r1(o.height)} mm in ${g ? `${count(plan.tiles.length, 'tile')} of ${r1(g.q[0])} × ${r1(g.r[1])} mm` : `${plan.cols} × ${plan.rows} tiles`}`,
     );
   const pattern = o.pattern === 'skadis' && o.pitch === 20 ? 'standard Skådis spacing' : `${o.pattern} pattern, ${o.pitch} mm step`;
   lines.push(`Slots: ${plan.slots} (${o.slotW} × ${o.slotL} mm, ${pattern})`);
-  if (info.plates || info.tabs) lines.push(`Joints: ${info.tabs} dovetail tabs, ${info.plates} joint plates`);
+  if (info.snaps) lines.push(`Joints: ${count(info.snaps, 'snap connector')}`);
+  else if (info.plates || info.tabs) lines.push(`Joints: ${info.tabs} dovetail tabs, ${info.plates} joint plates`);
   if (info.mounts)
     lines.push(`Mounting: ${info.screws} screw holes${o.standoff === 'none' ? '' : `, ${o.depth} mm ${o.standoff === 'posts' ? 'posts' : 'spacers'}`}`);
   const n = plan.hang.length;
@@ -379,8 +432,8 @@ function skadisMap(plan: SkadisPlan, info: SkadisInfo, o: ReturnType<typeof sani
     }
   }
   lines.push('', 'TILES', '-'.repeat(40));
-  for (const t of plan.tiles)
-    lines.push(`${hex ? 'Hexagon' : 'Tile'} ${t.id}: ${r1(t.x1 - t.x0)} × ${r1(t.y1 - t.y0)} mm, ${r1(t.x0)} mm from the left, ${r1(t.y0)} mm up`);
+  for (const [i, t] of plan.tiles.entries())
+    lines.push(`${hex ? 'Hexagon' : 'Tile'} ${t.id}${partName(plan, o, i)}: ${r1(t.x1 - t.x0)} × ${r1(t.y1 - t.y0)} mm, ${r1(t.x0)} mm from the left, ${r1(t.y0)} mm up`);
   if (steps.length) lines.push('', ...steps);
   if (info.screws) lines.push(`Screws: ⌀${o.screw} countersunk (head ⌀${r1(headDiameter(o.screw))} mm).`);
   if (info.covers) lines.push(`Screw covers: ${info.covers}, snapped over the screw heads.`);

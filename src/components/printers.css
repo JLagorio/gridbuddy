@@ -77,3 +77,5 @@
 .ge-bin text.ge-printed.partial {
   fill: var(--accent);
 }
+.printer-profile { display: flex; flex-direction: column; gap: 11px; }
+.printer-profile > p { margin: 0; }

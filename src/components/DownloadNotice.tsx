@@ -42,7 +42,8 @@ export function DownloadNotice() {
       {preparing && <p className="muted small" role="status">Preparing download…</p>}
       <div className="download-actions">
         {picker && <button className="primary" disabled={saving} onClick={() => { void saveDownloadAs(); }}>{saving ? 'Saving…' : 'Save as…'}</button>}
-        {!saving && current.url && <a className={`download-file${picker ? '' : ' primary'}`} href={current.url} download={current.filename}>Download {current.filename}</a>}
+        {/* Chrome bypasses the service worker for <a download>. The response supplies the filename. */}
+        {!saving && current.url && <a className={`download-file${picker ? '' : ' primary'}`} href={current.url}>Download {current.filename}</a>}
         {!saving && downloadError && <button onClick={retryDownload}>Retry download</button>}
         <button disabled={saving} onClick={close}>{status === 'saved' ? 'Close' : 'Dismiss'}</button>
       </div>

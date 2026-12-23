@@ -1,3 +1,4 @@
+import { count } from '../lib/units';
 import { useEffect, useRef, useState } from 'react';
 import { allDrawers, useStore } from '../state/store';
 import { BoardTemplatesDialog } from './boardTemplatesLazy';
@@ -51,7 +52,7 @@ export function DrawerSwitcher() {
   return (
     <div className="drawer-switcher" ref={ref}>
       <button ref={trigger} className="drawer-current" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} title="Switch drawer">
-        <span className="drawer-current-label">Drawer</span>
+        <span className="drawer-current-label">{activeBoard || isGridBoard(activeEnclosure) ? 'Board' : 'Drawer'}</span>
         <b>{active?.name}</b>
         <span aria-hidden>▾</span>
       </button>
@@ -77,7 +78,7 @@ export function DrawerSwitcher() {
                       'Skådis board'
                     ) : (
                       <>
-                        {binCount(d.id)} bins
+                        {count(binCount(d.id), 'bin')}
                         {(d.id === activeId ? activeHave : d.drawer.haveBaseplate) ? ' · just bins' : ''}
                       </>
                     )}
@@ -98,6 +99,7 @@ export function DrawerSwitcher() {
           >
             Wall planner
           </button>
+          <div className="drawer-menu-head">New</div>
           <div className="drawer-menu-actions">
             <button
               onClick={() => {
@@ -105,10 +107,10 @@ export function DrawerSwitcher() {
                 setOpen(false);
               }}
             >
-              New drawer
+              Drawer
             </button>
             <button title="Print bins for Gridfinity, Skådis, openGrid or Multiboard without printing a board" onClick={() => { setStandalone(true); setOpen(false); }}>
-              New: standalone bins…
+              Standalone bins…
             </button>
             {/* One click: a drawer for a baseplate you have, sized in grid units on the Drawer tab. */}
             <button
@@ -119,7 +121,7 @@ export function DrawerSwitcher() {
                 setOpen(false);
               }}
             >
-              New: just bins
+              Just bins
             </button>
             {/* A pegboard for a space on the wall: Skådis slots, split to the bed (geometry/skadis.ts). */}
             <button
@@ -130,7 +132,7 @@ export function DrawerSwitcher() {
                 setOpen(false);
               }}
             >
-              New: Skådis board
+              Skådis board
             </button>
             {/* A board with a ready set of parts on it (lib/wall/templates.ts). */}
             <button
@@ -140,7 +142,7 @@ export function DrawerSwitcher() {
                 setOpen(false);
               }}
             >
-              New: board from a template…
+              Board template…
             </button>
             {/* Boards for openGrid's and Multiboard's own accessories, split to the bed (lib/gridBoards.ts). */}
             {(
@@ -159,9 +161,12 @@ export function DrawerSwitcher() {
                   setOpen(false);
                 }}
               >
-                New: {GRID_BOARD_NAMES[kind]}
+                {GRID_BOARD_NAMES[kind]}
               </button>
             ))}
+          </div>
+          <div className="drawer-menu-head drawer-menu-this">{active?.name}</div>
+          <div className="drawer-menu-actions three">
             <button
               onClick={() => {
                 duplicateDrawer(activeId);

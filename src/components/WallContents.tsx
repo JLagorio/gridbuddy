@@ -16,7 +16,7 @@ export function AttachmentContentsField({ a }: { a: PlacedAttachment }) {
       value={a.contents ?? ''}
       onChange={(t) => updateAttachment(a.id, { contents: sanitizeContents(t) || undefined })}
       placeholder={'One thing per line, e.g.\nM3 screws\nM3 nuts'}
-      minRows={2}
+      minRows={3}
       hint={
         <>
           For finding it (<kbd>/</kbd>) and the contents list. It doesn’t change the print{a.labelFrom === 'contents' ? ', but for its label' : ''}.

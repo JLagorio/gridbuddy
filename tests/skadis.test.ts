@@ -555,7 +555,7 @@ describe('saved boards', () => {
   it('a new board comes back from its project file beside the drawers', () => {
     const drawerId = s().activeDrawerId;
     const id = s().addDrawer(undefined, { skadis: true });
-    expect(s().drawer).toMatchObject({ enclosure: 'skadis', skadis: DEFAULT_SKADIS });
+    expect(s().drawer).toMatchObject({ enclosure: 'skadis', skadis: { ...DEFAULT_SKADIS, join: 'snap' } });
     expect(s().drawers.find((d) => d.id === id)?.name).toBe('Skådis board');
     s().setDrawer({ skadis: { ...DEFAULT_SKADIS, width: 760, shape: 'hex' } });
     const file = JSON.parse(JSON.stringify(projectFile(s())));

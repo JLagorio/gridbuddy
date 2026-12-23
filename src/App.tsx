@@ -1,3 +1,4 @@
+import { count } from './lib/units';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { attachmentSelection, projectOf, selectedIds, useStore, type Tab } from './state/store';
 import { moveBins, removeSelection, resizeBin, selectBins, useSelectedIds } from './state/selection';
@@ -622,10 +623,10 @@ export default function App() {
               <span className="tab-num">{i + 1}</span>
               {gridBoard && t.id !== 'print'
                 ? t.id === 'drawer'
-                  ? GRID_BOARD_NAMES[gridBoard]
+                  ? 'Board'
                   : 'Attachments'
                 : board && t.id === 'drawer'
-                  ? 'Skådis board'
+                  ? 'Board'
                   : board && t.id === 'bins'
                     ? 'Attachments'
                     : t.label}
@@ -641,28 +642,28 @@ export default function App() {
             </span>
           )}
           <LengthUnits compact />
-          <span className="chip" title={state.setup.printers ? 'Printers' : 'Printer'}>
+          <span className="chip chip-printer" title={state.setup.printers ? 'Printers' : `${printer.name}, bed ${state.setup.bedW} × ${state.setup.bedD} mm`}>
             {state.setup.printers ? printerNames(state.setup).map(shortName).join(' + ') : `${printer.name} · ${state.setup.bedW}×${state.setup.bedD}`}
           </span>
-          <span className="chip">
+          <span className="chip" title={gridBoard ? GRID_BOARD_NAMES[gridBoard] : board ? 'Skådis board' : undefined}>
             {boardPending ? (
               <>{gridBoard ? GRID_BOARD_NAMES[gridBoard] : 'Skådis board'} · …</>
             ) : board ? (
               <>
-                Skådis · {job.drawers[0]?.haveBaseplate ? 'just attachments' : `${boardInfo?.tiles ?? 0} ${boardInfo?.shape === 'hex' ? 'hexagons' : 'tiles'}`} ·{' '}
-                {state.drawer.attachments?.length ?? 0} attachments ·{' '}
+                {job.drawers[0]?.haveBaseplate ? 'just attachments' : count(boardInfo?.tiles ?? 0, boardInfo?.shape === 'hex' ? 'hexagon' : 'tile')} ·{' '}
+                {count(state.drawer.attachments?.length ?? 0, 'attachment')} ·{' '}
               </>
             ) : gridBoard ? (
               <>
-                {GRID_BOARD_NAMES[gridBoard].replace(' board', '')} · {job.drawers[0]?.enclosure?.info.grid?.tiles ?? 0} tiles ·{' '}
+                {count(job.drawers[0]?.enclosure?.info.grid?.tiles ?? 0, 'tile')} ·{' '}
               </>
             ) : (
               <>
                 {job.layout.halfGrid ? `${job.layout.nx / 2}×${job.layout.ny / 2} u half grid` : `${job.layout.nx}×${job.layout.ny} grid`} ·{' '}
-                {job.drawers[0]?.haveBaseplate ? 'just bins' : `${job.plan.pieces.length} pieces`} ·{' '}
+                {job.drawers[0]?.haveBaseplate ? 'just bins' : count(job.plan.pieces.length, 'piece')} ·{' '}
               </>
             )}
-            {!boardPending && `${printJob.plates.length} plates`}
+            {!boardPending && count(printJob.plates.length, 'plate')}
           </span>
           <ShortcutsHelp />
         </div>

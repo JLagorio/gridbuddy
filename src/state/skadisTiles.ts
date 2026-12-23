@@ -6,7 +6,8 @@
  * and zones move with it and stay on the slots they were on.
  */
 import { history, useStore } from './store';
-import { planSkadis, sanitizeSkadis, type SkadisCell } from '../lib/geometry/skadis';
+import { planSkadis, sanitizeSkadis, type HexPart, type SkadisCell } from '../lib/geometry/skadis';
+import { squareOff } from '../lib/geometry/skadisTiles';
 import { skadisAreas } from '../lib/enclosures';
 import { setTilesSize } from '../lib/inventory';
 
@@ -27,12 +28,14 @@ setTilesSize((skadis) => {
   return { w: p.W, h: p.H };
 });
 
-/** The active board's tiles: these, its attachments and zones moved with them. */
-export function setTiles(tiles: SkadisCell[]) {
+/** The active board's tiles: these (`parts`: the hexagons cut to a half or a quarter), its attachments and zones moved with them. */
+export function setTiles(tiles: SkadisCell[], parts?: Record<string, HexPart>) {
   const s = useStore.getState();
   const o = sanitizeSkadis(s.drawer.skadis);
-  const next = { ...o, tiles: sanitizeSkadis({ tiles }).tiles };
-  if (String(next.tiles) === String(o.tiles)) return;
+  const clean = sanitizeSkadis({ tiles, parts: parts ?? o.parts });
+  const next = { ...o, tiles: clean.tiles, parts: clean.parts };
+  const cut = (q: typeof o) => q.tiles.map((t) => q.parts?.[String(t)] ?? '').join();
+  if (String(next.tiles) === String(o.tiles) && cut(next) === cut(o)) return;
   const a = originOf(o);
   const b = originOf(next);
   const [dx, dy] = a && b ? [b[0] - a[0], b[1] - a[1]] : [0, 0];
@@ -53,9 +56,15 @@ export function setTiles(tiles: SkadisCell[]) {
   history.checkpoint();
 }
 
-export function addTile(at: SkadisCell) {
-  const tiles = sanitizeSkadis(useStore.getState().drawer.skadis).tiles;
-  if (!tiles.some((t) => same(t, at))) setTiles([...tiles, at]);
+export function addTile(at: SkadisCell, part?: HexPart) {
+  const { tiles, parts } = sanitizeSkadis(useStore.getState().drawer.skadis);
+  if (!tiles.some((t) => same(t, at))) setTiles([...tiles, at], part ? { ...parts, [String(at)]: part } : parts);
+}
+
+/** Fill a hexagon board's ragged edge out to a rectangle with halves (and quarters in its corners). */
+export function squareOffTiles() {
+  const next = squareOff(sanitizeSkadis(useStore.getState().drawer.skadis));
+  setTiles(next.tiles, next.parts);
 }
 
 /** Take a tile away (a board keeps one at least). */

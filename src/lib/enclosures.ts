@@ -71,6 +71,7 @@ import type {
   SkadisPlan,
   SkadisPlatePart,
   SkadisRimPart,
+  SkadisSnapPart,
   SkadisSpacerPart,
   SkadisTileSpec,
 } from './geometry/skadis';
@@ -123,6 +124,8 @@ export type EnclosurePart =
   | { kind: 'cleat'; strip: CleatStrip }
   /** Skådis joint plate: pins up as printed, or pins down in its pocket (drawer view). */
   | { kind: 'skadisPlate'; plate: SkadisPlatePart; pinsDown?: boolean }
+  /** Skådis snap connector: a clover pressed into the back across a seam. */
+  | { kind: 'skadisSnap'; snap: SkadisSnapPart }
   | { kind: 'skadisSpacer'; spacer: SkadisSpacerPart }
   /** Skådis frame strip, and a part the board hangs from (a cleat, door hook, desk foot or clamp) with what it takes to put up. */
   | { kind: 'skadisRim'; rim: SkadisRimPart }
@@ -229,6 +232,8 @@ export interface SkadisInfo {
   slots: number;
   tabs: number;
   plates: number;
+  /** Snap connectors (instead of plates). */
+  snaps?: number;
   mounts: number;
   screws: number;
   /** Largest tile (as printed, tabs included), mm. */
@@ -847,6 +852,7 @@ export function buildEnclosurePart(w: Wasm, part: EnclosurePart, view?: Enclosur
       case 'cleat':
         return buildCleatStrip(w, part.strip);
       case 'skadisPlate':
+      case 'skadisSnap':
       case 'skadisSpacer':
       case 'skadisRim':
       case 'skadisHang':

@@ -6,8 +6,8 @@
  * board (lib/skadisBoards.ts).
  */
 export type SkadisShape = 'rect' | 'hex';
-/** How rectangle tiles join: dovetail tabs, plates on the back, both, or nothing (each tile screwed up on its own). */
-export type SkadisJoin = 'both' | 'tabs' | 'plates' | 'none';
+/** How rectangle tiles join: dovetail tabs, plates on the back, both, clover connectors that snap into the back, or nothing (each tile screwed up on its own). */
+export type SkadisJoin = 'both' | 'tabs' | 'plates' | 'snap' | 'none';
 /** What holds the board off the wall: posts printed on the back, separate spacers, or nothing. */
 export type SkadisStandoff = 'posts' | 'spacers' | 'none';
 /** Where the slots are on the lattice: the standard staggered pattern, a square grid (two steps apart), or every point. */
@@ -18,6 +18,15 @@ export type SkadisFrame = 'none' | 'rim' | 'led';
 export type SkadisHang = 'screws' | 'cleat' | 'door' | 'desk';
 /** A tile's place on the board's grid: (column, row) for rectangles, axial (q, r) for hexagons. */
 export type SkadisCell = [number, number];
+
+/** The part of a hexagon kept: half of it, cut through its middle across or up, or a quarter. */
+export const HEX_PARTS = ['left', 'right', 'top', 'bottom', 'top-left', 'top-right', 'bottom-left', 'bottom-right'] as const;
+export type HexPart = (typeof HEX_PARTS)[number];
+/** Which side of its middle a part keeps, across (x) and up (y): -1 left or below, 1 right or above, 0 both. */
+export const partSides = (p?: HexPart): [number, number] => [
+  p?.endsWith('left') ? -1 : p?.endsWith('right') ? 1 : 0,
+  p?.startsWith('bottom') ? -1 : p?.startsWith('top') ? 1 : 0,
+];
 
 /** A solid area of a rectangle board, wall coordinates (mm), snapped to the lattice: no slots, and text or magnets. */
 export interface SkadisZone {
@@ -86,6 +95,8 @@ export interface SkadisOptions {
   continuous?: boolean;
   /** Built from tiles: where they are on the grid. */
   tiles: SkadisCell[];
+  /** Continuous hexagons built from tiles: the ones cut to a half or a quarter, by place ('q,r'). */
+  parts?: Record<string, HexPart>;
   /** Built from tiles: their size, mm (a hexagon's, corner to corner; a rectangle's width; 0: the largest the bed takes), and a rectangle's height (0: as wide, or the largest). */
   tileSize: number;
   tileHeight: number;
@@ -146,6 +157,11 @@ export function sanitizeSkadis(raw: unknown): SkadisOptions {
   const d = DEFAULT_SKADIS;
   const thickness = num(r.thickness, 3.5, 10, d.thickness);
   const slotW = num(r.slotW, 4, 8, d.slotW);
+  const tiles = cleanCells(r.tiles);
+  const cut = tiles.flatMap((c) => {
+    const part = r.parts && typeof r.parts === 'object' ? r.parts[String(c)] : undefined;
+    return part && HEX_PARTS.includes(part) ? [[String(c), part] as const] : [];
+  });
   return {
     width: num(r.width, 60, 5000, d.width),
     height: num(r.height, 60, 5000, d.height),
@@ -156,7 +172,7 @@ export function sanitizeSkadis(raw: unknown): SkadisOptions {
     chamfer: num(r.chamfer, 0, Math.min(1.5, thickness / 3, slotW / 4), d.chamfer),
     border: num(r.border, 4, 60, d.border),
     corner: num(r.corner, 0, 30, d.corner),
-    join: r.join === 'tabs' || r.join === 'plates' || r.join === 'none' ? r.join : 'both',
+    join: r.join === 'tabs' || r.join === 'plates' || r.join === 'snap' || r.join === 'none' ? r.join : 'both',
     standoff: r.standoff === 'spacers' || r.standoff === 'none' ? r.standoff : 'posts',
     depth: num(r.depth, 5, 60, d.depth),
     screw: num(r.screw, 3, 6, d.screw),
@@ -189,7 +205,8 @@ export function sanitizeSkadis(raw: unknown): SkadisOptions {
     covers: r.covers === undefined ? d.covers : !!r.covers,
     ...(r.layout === 'tiles' ? { layout: 'tiles' as const } : {}),
     ...(r.continuous === true ? { continuous: true } : {}),
-    tiles: cleanCells(r.tiles),
+    tiles,
+    ...(cut.length ? { parts: Object.fromEntries(cut) } : {}),
     tileSize: size(r.tileSize),
     tileHeight: size(r.tileHeight),
   };

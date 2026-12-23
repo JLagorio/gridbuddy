@@ -104,8 +104,8 @@ export const canSaveDownloadAs = () => !!nativePicker();
 function requestDownload(current: PreparedDownload): void {
   if (!current.url) throw new Error('The download is still being prepared. Please try again when its link is ready.');
   const a = document.createElement('a');
+  // As in DownloadNotice, use a normal navigation so the worker can serve the attachment.
   a.href = current.url;
-  a.download = current.filename;
   a.hidden = true;
   document.body.appendChild(a);
   try { a.click(); } finally { a.remove(); }

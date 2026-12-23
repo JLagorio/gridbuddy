@@ -7,7 +7,7 @@ import type { ColourRole } from './colours';
  */
 export const ROLE_TEXT: Record<ColourRole, { label: string; note: string; basic?: string }> = {
   plate: { label: 'Baseplate', note: 'Baseplate pieces.', basic: 'Baseplate' },
-  plateAccent: { label: 'Connector keys & spacer strips', note: 'Bowtie keys and the spacer strips around a grid, a Skådis board’s joint plates and spacers.' },
+  plateAccent: { label: 'Connector keys & spacer strips', note: 'Bowtie keys and the spacer strips around a grid, a Skådis board’s joint plates, snap connectors and spacers.' },
   wallGrid: { label: 'Wall grid & cleats', note: 'A wall-mounted grid and its French cleat, and Skådis boards.' },
   pads: { label: 'Non-slip pads', note: 'TPU pads under the baseplate (their own plates).' },
   caseShell: { label: 'Carry-case shell', note: 'The case body with its floor grid.' },

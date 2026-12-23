@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { lengthFieldText, parseLength, type Units } from '../lib/units';
+import { formatLength, lengthFieldText, parseLength, type Units } from '../lib/units';
 import type { PickOption } from '../lib/pickList';
 import { useStore, useUnits } from '../state/store';
 import { useFind } from './findContext';
@@ -105,6 +105,9 @@ export function LengthInput({
   const shown = allowEmpty && !value ? '' : lengthFieldText(value, units, app.precision);
   const [text, setText] = useState(shown);
   const [bad, setBad] = useState(false);
+  // A length that reads, but outside what this field takes.
+  const outside = bad && parseLength(text, units) !== null;
+  const limit = (mm: number) => formatLength(mm, units, { precision: app.precision });
   useEffect(() => {
     setText(shown);
     setBad(false);
@@ -126,7 +129,7 @@ export function LengthInput({
     if (mm !== null) onChange(Math.round(mm * 1000) / 1000);
   };
   return (
-    <Field label={label} hint={bad ? <span className="field-error-inline">Try 510.5 mm, 20 1/8 in or 2′ 4″ 3/8.</span> : hint} id={id}>
+    <Field label={label} hint={bad ? <span className="field-error-inline">{!outside ? 'Try 510.5 mm, 20 1/8 in or 2′ 4″ 3/8.' : Number.isFinite(max) ? `From ${limit(min)} to ${limit(max)}.` : `At least ${limit(min)}.`}</span> : hint} id={id}>
       <div className={`input-wrap ${bad ? 'bad' : ''}`}>
         <input
           id={id}

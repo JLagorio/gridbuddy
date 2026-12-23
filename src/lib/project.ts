@@ -1194,14 +1194,20 @@ export function plateContents(job: PrintJob, pl: JobPlate): string[] {
   let dividers = 0;
   let labels = 0;
   let pads = 0;
+  // A board's or case's small parts, numbered alike and interchangeable ("Snap connector 7"): one line a kind.
+  const alike = new Map<string, string[]>();
   for (const p of pl.placements) {
     const part = job.parts[p.key];
     if (part.kind === 'key') keys++;
     else if (part.kind === 'divider') dividers++;
     else if (part.kind === 'label') labels++;
     else if (part.kind === 'pad') pads++;
-    else names.push(part.name);
+    else if (part.kind === 'enclosure' && / \d+$/.test(part.name)) {
+      const stem = part.name.replace(/ \d+$/, '');
+      alike.set(stem, [...(alike.get(stem) ?? []), part.name]);
+    } else names.push(part.name);
   }
+  for (const [stem, all] of alike) names.push(all.length === 1 ? all[0] : `${all.length} × ${stem}`);
   if (keys) names.push(`${keys} connector key${keys === 1 ? '' : 's'}`);
   if (dividers) names.push(`${dividers} divider${dividers === 1 ? '' : 's'}`);
   if (labels) names.push(`${labels} label plate${labels === 1 ? '' : 's'}`);

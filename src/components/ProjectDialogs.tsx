@@ -12,6 +12,7 @@ import { DEFAULT_BIN } from '../lib/geometry/bin';
 import { LengthInput, LengthUnits, NumberInput, Select, TextInput, Toggle } from './fields';
 import { Combobox } from './combobox';
 import { PRINTER_OPTIONS } from './PrinterFields';
+import { count } from '../lib/units';
 import { downloadBytes } from '../worker/client';
 import { DEFAULT_SKADIS } from '../lib/geometry/skadisOptions';
 import { STANDALONE_SYSTEMS, standaloneName, standaloneWall, type StandaloneSystem } from '../lib/standalone';
@@ -20,7 +21,8 @@ function Dialog({ title, onClose, children }: { title: string; onClose: () => vo
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
-    ref.current?.querySelector<HTMLElement>('button, input')?.focus();
+    // The first field or action, not the Close button in the corner.
+    (ref.current?.querySelector<HTMLElement>('input:not([hidden]), button:not(.icon-button)') ?? ref.current?.querySelector<HTMLElement>('button'))?.focus();
     return () => before?.focus();
   }, []);
   return <div className="overlay projects-overlay" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
@@ -95,7 +97,7 @@ export function ProjectsDialog({ onClose }: { onClose: () => void }) {
         <Thumbnail project={p} />
         <div className="project-card-content">
           <b>{p.name}{p.id === activeId ? ' · open' : ''}</b>
-          <small className="muted">{new Date(p.updatedAt).toLocaleString()} · {(p.file.drawers as unknown[] | undefined)?.length ?? 1} drawer(s)</small>
+          <small className="muted">{new Date(p.updatedAt).toLocaleString()} · {count((p.file.drawers as unknown[] | undefined)?.length ?? 1, 'drawer')}</small>
           <div className="button-row">
             <button disabled={busy || p.id === activeId} onClick={async () => { if (await switchLibraryProject(p.id)) onClose(); }}>Open</button>
             <button disabled={busy} onClick={() => { const name = prompt('Project name', p.name); if (name?.trim()) void renameLibraryProject(p.id, name); }}>Rename</button>
@@ -158,7 +160,7 @@ export function ProjectSetup() {
         s.setSetup({ printers: undefined, ...(printer === 'custom' ? { bedW: bed.w, bedD: bed.d, maxH: bed.h } : {}) });
         if (standalone) { standalone.configureStandalone(system, first); return; }
         s.renameDrawer(useStore.getState().activeDrawerId, kind === 'skadis' ? 'Board 1' : 'Drawer 1');
-        s.setDrawer(kind === 'skadis' ? { enclosure: 'skadis', skadis: { ...DEFAULT_SKADIS, width, height: depth } }
+        s.setDrawer(kind === 'skadis' ? { enclosure: 'skadis', skadis: { ...DEFAULT_SKADIS, continuous: true, join: 'snap', width, height: depth } }
           : { mode: kind === 'bins' ? 'grid' : 'drawer', width, depth, height, gridX: gx, gridY: gy, haveBaseplate: kind === 'bins' ? true : undefined });
         if (kind !== 'skadis' && first) {
           const layout = computeLayout(useStore.getState().drawer);
@@ -187,7 +189,7 @@ export function ProjectSetup() {
     {done ? <>
       <p>{kind === 'standalone' ? `${standaloneName(system)} are ready to design. ${first ? 'Select the first bin to change its size and options. ' : ''}Only your bins${wallBin ? ' and their mounting parts' : ''} will print. The grid is a placement guide and can be resized later.` : kind === 'skadis' ? 'Your board is sized for your wall and printer. Add attachments on the next tab.' : 'Your drawer is ready. Select the first bin to change its size, dividers and label, or draw more bins on the empty grid.'}</p>
       {kind !== 'skadis' && !wallBin && <p className="muted">Print the small test-fit kit first to check the fit.</p>}
-      <div className="button-row"><button onClick={dismissProjectSetup}>Start designing</button>{kind !== 'skadis' && !wallBin && <button onClick={testfit}>Print a test-fit kit</button>}</div>
+      <div className="button-row"><button className="primary" onClick={dismissProjectSetup}>Start designing</button>{kind !== 'skadis' && !wallBin && <button onClick={testfit}>Print a test-fit kit</button>}</div>
     </> : <>
       <p className="muted small">Step {step + 1} of 3 · You can change these settings later.</p>
       {step === 0 && <>
@@ -209,7 +211,7 @@ export function ProjectSetup() {
           <LengthUnits />
           {kind === 'bins' ? <div className="row2"><NumberInput label="Cells across" value={gx} min={1} max={100} step={1} suffix="cells" onChange={setGx} /><NumberInput label="Cells deep" value={gy} min={1} max={100} step={1} suffix="cells" onChange={setGy} /></div>
             : <div className="row2">
-                <LengthInput label="Inside width" value={width} min={50} max={3000} onChange={setWidth} onValidityChange={setValidWidth} />
+                <LengthInput label={kind === 'skadis' ? 'Wall width' : 'Inside width'} value={width} min={50} max={3000} onChange={setWidth} onValidityChange={setValidWidth} />
                 <LengthInput label={kind === 'skadis' ? 'Wall height' : 'Inside depth'} value={depth} min={50} max={3000} onChange={setDepth} onValidityChange={setValidDepth} />
               </div>}
           {kind !== 'skadis' && <LengthInput label="Inside height" value={height} min={20} max={1000} onChange={setHeight} onValidityChange={setValidHeight} hint="From the drawer floor to the underside of whatever is above it." />}
@@ -221,7 +223,7 @@ export function ProjectSetup() {
         <p className="muted small">Your current project stays in the project library.</p>
       </>}
       {(error || loadError) && <p role="alert" className="project-warning">{loadError ?? error}</p>}
-      <div className="button-row project-setup-nav"><button onClick={dismissProjectSetup} disabled={working}>Skip setup</button>{step > 0 && <button disabled={working} onClick={() => setStep(step - 1)}>Back</button>}{step < 2 ? <button disabled={step === 0 ? !validPrinter : !validDimensions} onClick={() => setStep(step + 1)}>Next</button> : <button disabled={working} onClick={() => void create()}>{working ? 'Saving…' : 'Create project'}</button>}</div>
+      <div className="button-row project-setup-nav"><button onClick={dismissProjectSetup} disabled={working}>Skip setup</button>{step > 0 && <button disabled={working} onClick={() => setStep(step - 1)}>Back</button>}{step < 2 ? <button className="primary" disabled={step === 0 ? !validPrinter : !validDimensions} onClick={() => setStep(step + 1)}>Next</button> : <button className="primary" disabled={working} onClick={() => void create()}>{working ? 'Saving…' : 'Create project'}</button>}</div>
     </>}
   </Dialog>;
 }

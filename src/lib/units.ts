@@ -120,6 +120,9 @@ export function lengthFieldText(mm: number, units: Units, precision: InchPrecisi
   return isRounded(mm, precision) ? trim(mm / MM_PER_IN, 4) : formatLength(mm, 'in', { unit: false, precision });
 }
 
+/** "1 tile", "2 tiles". */
+export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
 /** Snap step for dragging in the given units: 1 mm, or 1/16″. */
 export function snapStep(units: Units, precision: InchPrecision = DEFAULT_INCH_PRECISION): number {
   return units === 'mm' ? 1 : MM_PER_IN / (precision || 16);

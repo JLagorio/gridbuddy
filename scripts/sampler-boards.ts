@@ -81,10 +81,11 @@ const SMALL = { width: 400, height: 300 };
 
 const skadisBoards = boardGroup(
   'boards/skadis',
-  'Skådis board tiles and their parts: seams, tiles, hexagons, patterns, frame strips, zones, hanging parts, joint plates, spacers, screw covers',
+  'Skådis board tiles and their parts: seams, tiles, hexagons, patterns, frame strips, zones, hanging parts, joint plates, snap connectors, spacers, screw covers',
   [
     skadis('space', SPACE),
     skadis('space-spacers-plates', { ...SPACE, standoff: 'spacers', join: 'plates' }),
+    skadis('space-snap', { ...SPACE, join: 'snap' }),
     skadis('space-tabs-covers', { ...SPACE, join: 'tabs', covers: true }),
     skadis('space-flat-no-joints', { ...SMALL, standoff: 'none', join: 'none', numbers: false }),
     skadis('space-hex', { ...SPACE, shape: 'hex' }),

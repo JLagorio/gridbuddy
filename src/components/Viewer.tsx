@@ -929,9 +929,9 @@ function createContext(
       ];
       const line = new THREE.Line(
         new THREE.BufferGeometry().setFromPoints(pts),
-        new THREE.LineDashedMaterial({ color: 0x9aa4b5, dashSize: 6, gapSize: 4 }),
+        // Solid and quiet: the plate's edge is a hair inside it, and dashes there read as a ragged edge.
+        new THREE.LineBasicMaterial({ color: 0x9aa4b5, transparent: true, opacity: 0.35, depthWrite: false }),
       );
-      line.computeLineDistances();
       helpers.add(line);
     }
     // A measurement on a part that's gone (deleted bin, other plate) goes with it.
@@ -960,7 +960,8 @@ function createContext(
       box.expandByPoint(new THREE.Vector3(...b.max));
     }
     for (const bed of beds) {
-      box.expandByPoint(new THREE.Vector3(bed.x, bed.y, 0));
+      // With its label in front of it.
+      box.expandByPoint(new THREE.Vector3(bed.x, bed.y - bedLabelHeight(bed) - 4, 0));
       box.expandByPoint(new THREE.Vector3(bed.x + bed.w, bed.y + bed.d, 0));
     }
     if (box.isEmpty()) return;
@@ -1509,6 +1510,9 @@ function hatchTexture() {
   return tex;
 }
 
+/** How tall a bed's label is, mm: its width's share, smaller on a whole wall. */
+const bedLabelHeight = (b: SceneBed) => (Math.min(b.w, 256 + (b.w - 256) * 0.35) * 96) / 1024;
+
 function makeBed(b: SceneBed) {
   const g = new THREE.Group();
   const canvas = document.createElement('canvas');
@@ -1567,9 +1571,10 @@ function makeBed(b: SceneBed) {
   l.fillText(b.label, 8, 50);
   const ltex = new THREE.CanvasTexture(lc);
   ltex.colorSpace = THREE.SRGBColorSpace;
-  const lh = (b.w * lc.height) / lc.width;
+  const lh = bedLabelHeight(b);
+  const lw = (lh * lc.width) / lc.height;
   const label = new THREE.Mesh(
-    new THREE.PlaneGeometry(b.w, lh).translate(b.w / 2, -lh / 2 - 4, 0),
+    new THREE.PlaneGeometry(lw, lh).translate(lw / 2, -lh / 2 - 4, 0),
     new THREE.MeshBasicMaterial({ map: ltex, transparent: true, depthWrite: false }),
   );
   label.position.set(b.x, b.y, 0.05);

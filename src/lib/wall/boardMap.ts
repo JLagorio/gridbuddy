@@ -1,10 +1,11 @@
 /**
  * A Skådis board's map, for the drawer map dialog (components/DrawerMapDialog.tsx): the board from the front with
  * every attachment outlined where it hangs and numbered, its name in it where there's room, and under the board a
- * list of each one with its label and what's in it. Like a drawer's map (lib/inventory.ts drawerMap), it's in mm;
+ * list of each one with its label and what's in it. Like a drawer's map (lib/drawerMap.ts), it's in mm;
  * its text is sized to the board, so a print fitted to a page reads, to pin up beside it.
  */
-import { attachmentEntries, attachmentTitle, fitLines, textBlock, type DrawerMap, type TextLine } from '../inventory';
+import { attachmentEntries, attachmentTitle } from '../inventory';
+import { fitLines, textBlock, type DrawerMap, type TextLine } from '../drawerMap';
 import { formatLength, type InchPrecision, type Units } from '../units';
 import type { NamedDrawer } from '../project';
 import type { WallBoard, WallPlacement } from './plan';

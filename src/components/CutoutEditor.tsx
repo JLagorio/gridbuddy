@@ -504,7 +504,7 @@ function BinCutouts({ bin, job }: { bin: PlacedBin; job: PrintJob }) {
         </svg>
         {!cutouts.length && (
           <div className="co-hint">
-            Drag a tool here from the strip above.{' '}
+            {tools.length ? 'Drag a tool here from the strip above.' : 'Trace or import a tool in the sidebar’s Tool library, then drag it here.'}{' '}
             {bin.opts.interior === 'cutouts'
               ? 'The bin is filled solid'
               : usesToolCompartments(bin.opts)

@@ -4,7 +4,7 @@ import { binChecks, placedBinChecks, type PrintCheck } from '../src/lib/printabi
 import { computeLayout, DEFAULT_DRAWER } from '../src/lib/layout/drawer';
 import { binQrPlan } from '../src/lib/geometry/binQr';
 import jsQR from 'jsqr';
-import { drawerMap } from '../src/lib/inventory';
+import { drawerMap } from '../src/lib/drawerMap';
 import { encodeQr, qrRects } from '../src/lib/qrEncode';
 import type { QrEcc } from '../src/lib/qr';
 import type { NamedDrawer, PlacedBin } from '../src/lib/project';

@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { Vec2 } from '../lib/geometry/kernel';
-import type { SkadisPlan } from '../lib/geometry/skadis';
+import { HEX_NEIGHBOURS, partHasEdge, partPolygon, sanitizeSkadis, type HexPart, type SkadisPlan } from '../lib/geometry/skadis';
 import type { WallBoard, WallPlacement } from '../lib/wall/plan';
 import { attachmentSelection, useStore, useUnits } from '../state/store';
-import { addTile, removeTile } from '../state/skadisTiles';
+import { addTile, removeTile, squareOffTiles } from '../state/skadisTiles';
 import { useCoarsePointer } from './touch';
 import { FINGER_PX, atLeastPx, useMmPerPx } from './wallTouch';
 import { asDrawer, type PrintJob } from '../lib/project';
@@ -15,6 +15,15 @@ import './boardTiles.css';
 import { useBoardViewport } from './useBoardViewport';
 import { BoardViewportToolbar } from './BoardViewportToolbar';
 import { selectAttachment } from '../state/wall';
+
+/** What a "+" adds to a hexagon board. */
+const PIECES: { value: HexPart | 'whole'; label: string }[] = [
+  { value: 'whole', label: 'Whole' },
+  { value: 'left', label: 'Left half' },
+  { value: 'right', label: 'Right half' },
+  { value: 'top', label: 'Top half' },
+  { value: 'bottom', label: 'Bottom half' },
+];
 
 type Grid = NonNullable<SkadisPlan['grid']>;
 
@@ -63,9 +72,21 @@ export function BoardTiles({ grid, board, placed, hex, job, selectedTile, onSele
   const markOf = (i: number) => marks[`piece:${job?.drawers[0]?.plan.pieces[i]?.id}`];
   const { fmt } = useUnits();
   const place = ([q, r]: Vec2): Vec2 => [grid.origin[0] + q * grid.q[0] + r * grid.r[0], grid.origin[1] + q * grid.q[1] + r * grid.r[1]];
-  // Every tile is alike: the first one's outline about its place, and that outline's box (its middle and size).
+  // Hexagons that meet can be cut to halves and quarters, to fill the gaps round the edge.
+  const skadis = useStore((s) => s.drawer.skadis);
+  const o = useMemo(() => sanitizeSkadis(skadis), [skadis]);
+  const canCut = hex && !!o.continuous;
+  const partOf = (c: Vec2) => (canCut ? o.parts?.[String(c)] : undefined);
+  const [piece, setPiece] = useState<HexPart | 'whole'>('whole');
+  const adding = canCut && piece !== 'whole' ? piece : undefined;
+  // A whole tile's outline about its place (hexagons that meet: from their spacing; otherwise every tile is as the first), and that outline's box (its middle and size).
   const at0 = place(grid.at[0]);
-  const outline = board.outlines[0].map(([x, y]): Vec2 => [x - at0[0], y - at0[1]]);
+  const [A, B] = grid.r;
+  const outline: Vec2[] = canCut
+    ? [[0, (2 * B) / 3], [-A, B / 3], [-A, -B / 3], [0, (-2 * B) / 3], [A, -B / 3], [A, B / 3]]
+    : board.outlines[0].map(([x, y]): Vec2 => [x - at0[0], y - at0[1]]);
+  const ghostOutline = adding ? partPolygon(outline, [0, 0], adding) : outline;
+  const middle = (pts: Vec2[]): Vec2 => [0, 1].map((k) => (Math.min(...pts.map((p) => p[k])) + Math.max(...pts.map((p) => p[k]))) / 2) as Vec2;
   const box = useMemo(() => {
     const xs = outline.map((p) => p[0]);
     const ys = outline.map((p) => p[1]);
@@ -74,18 +95,25 @@ export function BoardTiles({ grid, board, placed, hex, job, selectedTile, onSele
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [board.outlines, grid]);
   const ghosts = useMemo(() => {
-    const seen = new Set(grid.at.map(String));
+    const there = new Set(grid.at.map(String));
+    const seen = new Set(there);
     const out: Vec2[] = [];
     for (const c of grid.at) {
       for (const d of AROUND[hex ? 'hex' : 'rect']) {
         const n: Vec2 = [c[0] + d[0], c[1] + d[1]];
         if (seen.has(String(n))) continue;
         seen.add(String(n));
+        // Only where it would share a side with a tile there.
+        if (canCut && !HEX_NEIGHBOURS.some(([q, r], k) => {
+          const b: Vec2 = [n[0] + q, n[1] + r];
+          return there.has(String(b)) && partHasEdge(adding, k) && partHasEdge(partOf(b), (k + 3) % 6);
+        })) continue;
         out.push(n);
       }
     }
     return out;
-  }, [grid.at, hex]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [grid.at, hex, canCut, adding, o.parts]);
   const several = grid.at.length > 1;
   const svg = useRef<SVGSVGElement>(null);
   const coarse = useCoarsePointer();
@@ -108,7 +136,7 @@ export function BoardTiles({ grid, board, placed, hex, job, selectedTile, onSele
 
   // The view: the board and every "+", a margin round.
   const M = Math.max(box.w, box.h) * 0.08;
-  const pts = ghosts.flatMap((c) => outline.map(([x, y]) => [place(c)[0] + x, place(c)[1] + y]));
+  const pts = ghosts.flatMap((c) => ghostOutline.map(([x, y]) => [place(c)[0] + x, place(c)[1] + y]));
   const X0 = Math.min(0, ...pts.map((p) => p[0])) - M;
   const X1 = Math.max(board.W, ...pts.map((p) => p[0])) + M;
   const Y0 = Math.min(0, ...pts.map((p) => p[1])) - M;
@@ -138,6 +166,7 @@ export function BoardTiles({ grid, board, placed, hex, job, selectedTile, onSele
   const rx = coarse ? atLeastPx(unit * 0.06, 11, mmPerPx) : unit * 0.06;
   const rHit = coarse ? atLeastPx(rx, FINGER_PX / 2, mmPerPx) : 0;
   const what = hex ? 'hexagon' : 'tile';
+  const addWhat = adding ? `${adding} half` : what;
   const n = grid.at.length;
 
   return (
@@ -148,6 +177,18 @@ export function BoardTiles({ grid, board, placed, hex, job, selectedTile, onSele
           {n === 1 ? '' : 's'} · {fmt(board.W)} × {fmt(board.H)} · {coarse ? 'tap' : 'click'} + to add a {what}, ✕ to take one away
         </div>
       </div>
+      {canCut && (
+        <div className="bt-pieces" role="group" aria-label="What + adds">
+          {PIECES.map((p) => (
+            <button key={p.value} type="button" aria-pressed={piece === p.value} className={piece === p.value ? 'on' : ''} onClick={() => setPiece(p.value)}>
+              {p.label}
+            </button>
+          ))}
+          <button type="button" className="bt-square" title="Fill the gaps round the edge with halves, and quarters in the corners, to make a rectangle" onClick={squareOffTiles}>
+            Square off edges
+          </button>
+        </div>
+      )}
       <div className="board-tiles">
         <BoardViewportToolbar viewport={viewport} selection={selection} />
         <svg
@@ -165,13 +206,13 @@ export function BoardTiles({ grid, board, placed, hex, job, selectedTile, onSele
               key={String(c)}
               className="bt-ghost"
               role="button"
-              aria-label={`Add a ${what} here`}
+              aria-label={`Add a ${addWhat} here`}
               onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => { e.stopPropagation(); addTile(c); }}
+              onClick={(e) => { e.stopPropagation(); addTile(c, adding); }}
             >
-              <title>Add a {what} here</title>
-              <polygon points={poly(outline, place(c))} />
-              <text x={place(c)[0] + box.mid[0]} y={sy(place(c)[1] + box.mid[1])} fontSize={unit * 0.28}>
+              <title>Add a {addWhat} here</title>
+              <polygon points={poly(ghostOutline, place(c))} />
+              <text x={place(c)[0] + middle(ghostOutline)[0]} y={sy(place(c)[1] + middle(ghostOutline)[1])} fontSize={unit * 0.28}>
                 +
               </text>
             </g>
@@ -208,14 +249,14 @@ export function BoardTiles({ grid, board, placed, hex, job, selectedTile, onSele
           {grid.at.map((c, i) => {
             const m = markOf(i);
             if (!m) return null;
-            const [x, y] = place(c);
+            const [mx, my] = partOf(c) ? middle(board.outlines[i]) : [place(c)[0] + box.mid[0] - box.w * (hex ? 0.3 : 0.42), place(c)[1] + box.mid[1] + box.h * (hex ? 0.28 : 0.42)];
             return (
               <text
                 key={`m${String(c)}`}
                 className={`pm-mark ${m}`}
                 style={{ pointerEvents: 'none' }}
-                x={x + box.mid[0] - box.w * (hex ? 0.3 : 0.42)}
-                y={sy(y + box.mid[1] + box.h * (hex ? 0.28 : 0.42))}
+                x={mx}
+                y={sy(my)}
                 fontSize={unit * 0.1}
               >
                 {markText(m)}
@@ -223,10 +264,12 @@ export function BoardTiles({ grid, board, placed, hex, job, selectedTile, onSele
             );
           })}
           {several &&
-            grid.at.map((c) => {
+            grid.at.map((c, i) => {
               const [x, y] = place(c);
-              const cx = x + box.mid[0];
-              const cy = sy(y + box.mid[1] + box.h * 0.3);
+              // On a half or a quarter: inside its own outline, off the mark in its middle.
+              const own = partOf(c) ? middle(board.outlines[i]) : null;
+              const cx = own ? own[0] : x + box.mid[0];
+              const cy = sy(own ? own[1] + box.h * 0.09 : y + box.mid[1] + box.h * 0.3);
               const r = rx;
               return (
                 <g

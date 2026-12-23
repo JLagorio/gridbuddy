@@ -11,13 +11,16 @@ import {
   emptyPlan,
   fitsArea,
   hexPlan,
+  hexSnapSites,
   norm,
+  partPolygon,
   planRect,
   planSkadis,
   platesFit,
   roundedPolygon,
   setTilesPlanner,
   type BedArea,
+  type HexPart,
   type RectTiles,
   type SkadisCell,
   type SkadisOptions,
@@ -41,7 +44,7 @@ function planTiles(o: SkadisOptions, areas: BedArea[]): SkadisPlan {
     for (let r = 0; c.h + r * c.b * o.pitch <= o.height + EPS; r++) {
       for (let q = -Math.floor(r / 2); (2 * q + r) * c.a * o.pitch + c.w <= o.width + EPS; q++) tiles.push([q, r]);
     }
-    return planHexTiles({ ...o, tileSize: c.h, tiles }, areas);
+    return planHexTiles({ ...o, tileSize: c.h, tiles, parts: undefined }, areas);
   }
   if (o.shape === 'hex') return planHexTiles(o, areas);
   const { n, m, fits } = rectCells(o, areas);
@@ -95,7 +98,8 @@ interface RectCells {
 /** The tile size for a board built from rectangle tiles: the size picked, in whole steps, or the largest the bed takes. */
 function rectCells(o: SkadisOptions, areas: BedArea[]): RectCells {
   const P = o.pitch;
-  const even = o.pattern === 'square';
+  // Snap connectors: an even number of steps, so any tile fits next to any other.
+  const even = o.pattern === 'square' || o.join === 'snap';
   const reach = o.join === 'both' || o.join === 'tabs' ? SKADIS.tab.depth + SKADIS.tab.gap : 0;
   if (o.tileSize > 0) {
     const steps = (v: number) => Math.max(2, even ? 2 * Math.round(v / P / 2) : Math.round(v / P));
@@ -183,7 +187,10 @@ export function hexCells(o: SkadisOptions, areas: BedArea[]): HexCell[] {
       out.push({ a, b, poly, w, h, off: r3(off), fits: o.continuous ? fitsArea(w, h, areas) : fitsArea(ext(0), ext(1), areas) });
     }
   }
-  return out;
+  if (o.join !== 'snap' || !o.continuous) return out;
+  // Snap connectors hold every side: the sizes with room for them on all six, if any fit.
+  const all = out.filter((c) => hexSnapSites(o, c.poly).every((s) => s.length));
+  return all.some((c) => c.fits) ? all : out;
 }
 
 /** The hexagon tile for a board: nearest the size picked (corner to corner), or the largest that fits the bed, a less regular one only when it is much larger. */
@@ -202,8 +209,11 @@ function planHexTiles(o: SkadisOptions, areas: BedArea[]): SkadisPlan {
   const P = o.pitch;
   const { w: hw, h: hh } = c;
   const at = o.tiles.map(([q, r]): Vec2 => [(2 * q + r) * c.a * P, r * c.b * P]);
+  // Halves and quarters: each tile's corners from its place's middle, and its box.
+  const cut = o.parts && Object.keys(o.parts).length ? o.tiles.map((t) => partPolygon(c.poly.map(([x, y]): Vec2 => [x - hw / 2, y - hh / 2]), [0, 0], o.parts![String(t)])) : null;
+  const boxes = (cut ?? []).map((p) => ([0, 1] as const).flatMap((k) => [Math.min(...p.map((v) => v[k])), Math.max(...p.map((v) => v[k]))]));
   // The board's bottom-left, on a 0.1 mm grid (so the slots are too).
-  const [x0, y0] = ([0, 1] as const).map((k) => Math.floor((Math.min(...at.map((p) => p[k])) - [hw, hh][k] / 2) * 10) / 10);
+  const [x0, y0] = ([0, 1] as const).map((k) => Math.floor((Math.min(...at.map((p, i) => p[k] + (cut ? boxes[i][2 * k] : -[hw, hh][k] / 2)))) * 10) / 10);
   const centres = at.map(([x, y]) => [r3(x - x0), r3(y - y0)] as Vec2);
   // Its column in half hexagons, and its row.
   const cs = o.tiles.map((t) => 2 * t[0] + t[1]);
@@ -218,14 +228,20 @@ function planHexTiles(o: SkadisOptions, areas: BedArea[]): SkadisPlan {
     y1: o.continuous ? r3(r3(-y0 - hh / 2) + at[i][1] + hh) : r3(y + hh / 2),
     outer: { left: true, right: true, bottom: true, top: true },
   }));
+  tiles.forEach((t, i) => {
+    if (!cut) return;
+    const [l, r, b, u] = boxes[i];
+    Object.assign(t, { x0: r3(at[i][0] - x0 + l), x1: r3(at[i][0] - x0 + r), y0: r3(at[i][1] - y0 + b), y1: r3(at[i][1] - y0 + u) });
+  });
+  const polys = cut?.map((p, i) => p.map(([x, y]): Vec2 => [r3(x - boxes[i][0]), r3(y - boxes[i][2])]));
   const grid: SkadisPlan['grid'] = { origin: [r3(-x0), r3(-y0)], q: [r3(2 * c.a * P), 0], r: [r3(c.a * P), r3(c.b * P)], at: o.tiles };
   const W = r3(Math.max(...tiles.map((t) => t.x1)));
   const H = r3(Math.max(...tiles.map((t) => t.y1)));
   const n = (v: number[]) => Math.max(...v) - Math.min(...v) + 1;
-  const plan = hexPlan({ ...o, width: W, height: H }, W, H, hw, hh, tiles, centres, Math.ceil(n(cs) / 2), n(rs), c.poly, grid);
+  const plan = hexPlan({ ...o, width: W, height: H }, W, H, hw, hh, tiles, centres, Math.ceil(n(cs) / 2), n(rs), c.poly, grid, polys);
   // Joint plates across the gap between two side by side, in pockets at the middle of every hexagon's upright edges
   // (so they're all one part), hold them in line: a part across the two finds its slots. They need room clear of the slots.
-  if (o.join === 'none') return plan;
+  if (o.join === 'none' || o.join === 'snap') return plan;
   const need = SKADIS.plate.size / 2 + SKADIS.plate.gap - o.hexGap / 2 + 1.2;
   if (!platesFit(o.thickness) || (!o.continuous && o.border < need - EPS)) {
     plan.warnings.push(
@@ -238,7 +254,8 @@ function planHexTiles(o: SkadisOptions, areas: BedArea[]): SkadisPlan {
   const there = new Set(o.tiles.map(String));
   plan.hex!.pockets = [-1, 1].map((k) => [r3(hw / 2 + (k * (hw + o.hexGap)) / 2), r3(hh / 2)] as Vec2);
   plan.joints = o.tiles.flatMap(([q, r], i) =>
-    there.has(`${q + 1},${r}`) ? [{ kind: 'plate' as const, x: r3(centres[i][0] + (hw + o.hexGap) / 2), y: centres[i][1], seam: 'x' as const }] : [],
+    // Not beside a half or a quarter: only snap connectors hold those.
+    there.has(`${q + 1},${r}`) && !o.parts?.[`${q},${r}`] && !o.parts?.[`${q + 1},${r}`] ? [{ kind: 'plate' as const, x: r3(centres[i][0] + (hw + o.hexGap) / 2), y: centres[i][1], seam: 'x' as const }] : [],
   );
   if (o.continuous) {
     const half = SKADIS.plate.size / 2 + SKADIS.plate.gap;
@@ -263,6 +280,35 @@ function planHexTiles(o: SkadisOptions, areas: BedArea[]): SkadisPlan {
 }
 
 setTilesPlanner(planTiles);
+
+/**
+ * The hexagons' ragged edge filled out to a rectangle: halves down the sides and along the top and bottom, quarters
+ * where a corner needs one, whole ones in any holes. Whole hexagons stay; parts already there are cut again to suit.
+ */
+export function squareOff(o: Pick<SkadisOptions, 'tiles' | 'parts'>): { tiles: SkadisCell[]; parts: Record<string, HexPart> } {
+  const whole = o.tiles.filter((t) => !o.parts?.[String(t)]);
+  if (!whole.length) return { tiles: o.tiles, parts: o.parts ?? {} };
+  // Columns in half hexagons.
+  const cs = whole.map(([q, r]) => 2 * q + r);
+  const rs = whole.map((t) => t[1]);
+  const [c0, c1] = [Math.min(...cs) - 1, Math.max(...cs) + 1];
+  const [r0, r1] = [Math.min(...rs) - 1, Math.max(...rs) + 1];
+  const have = new Set(whole.map(String));
+  const need = new Map<string, HexPart | undefined>();
+  for (let r = r0; r <= r1; r++)
+    for (let c = c0; c <= c1; c++) {
+      if ((c - r) & 1) continue;
+      const key = String([(c - r) / 2, r]);
+      if (have.has(key)) continue;
+      const part = [r === r0 ? 'top' : r === r1 ? 'bottom' : '', c === c0 ? 'right' : c === c1 ? 'left' : ''].filter(Boolean).join('-');
+      need.set(key, (part || undefined) as HexPart | undefined);
+    }
+  // Those there keep their place in the order, and so their numbers.
+  const kept = o.tiles.filter((t) => have.has(String(t)) || need.has(String(t)));
+  const old = new Set(kept.map(String));
+  const added = [...need.keys()].filter((k) => !old.has(k)).map((k) => k.split(',').map(Number) as SkadisCell);
+  return { tiles: [...kept, ...added], parts: Object.fromEntries([...need].flatMap(([k, p]) => (p ? [[k, p]] : []))) };
+}
 
 /**
  * The tiles for about a `w` × `h` space: a block of rectangles, or rows of hexagons half a hexagon over in turn.

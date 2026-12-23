@@ -1,3 +1,4 @@
+import { count } from './units';
 import { baseplateFloor, screwPlacement } from './geometry/baseplate';
 import { lowSideOf } from './geometry/connectors';
 import { maskSet } from './geometry/mask';
@@ -416,7 +417,7 @@ export function bomCsv(b: Bom): string {
   const t = b.total;
   rows.push([
     'Total',
-    `${b.plates.length} plates`,
+    count(b.plates.length, 'plate'),
     t.parts,
     r1(t.volume === null ? null : t.volume / 1000),
     r1(t.grams),
@@ -425,7 +426,7 @@ export function bomCsv(b: Bom): string {
     money(t.cost?.total),
     filamentNote(),
   ]);
-  for (const p of b.printers ?? []) rows.push(['Printer', p.name, p.parts, '', r1(p.grams), '', minutes(p), money(p.cost?.total), `${p.plates} plates`]);
+  for (const p of b.printers ?? []) rows.push(['Printer', p.name, p.parts, '', r1(p.grams), '', minutes(p), money(p.cost?.total), count(p.plates, 'plate')]);
   if (b.printers) {
     const slow = slowestPrinter(b);
     rows.push(['Done', 'All printers done', '', '', '', '', minutes({ seconds: b.finish }), '', slow ? `when the ${slow.name} finishes` : '']);
@@ -452,10 +453,10 @@ export function bomText(b: Bom): string {
   lines.push(
     '',
     'Parts',
-    `  ${b.parts.pieces} baseplate pieces, ${b.parts.bins} bins` +
+    `  ${count(b.parts.pieces, 'baseplate piece')}, ${count(b.parts.bins, 'bin')}` +
       `${b.parts.binSections ? `, ${b.parts.binSections} bin section${b.parts.binSections === 1 ? '' : 's'}` : ''}` +
-      `${b.parts.attachments ? `, ${b.parts.attachments} board attachments` : ''}${b.parts.lids ? `, ${b.parts.lids} lids` : ''}${b.parts.trays ? `, ${b.parts.trays} trays` : ''}` +
-      `${b.parts.keys ? `, ${b.parts.keys} connector keys` : ''}` +
+      `${b.parts.attachments ? `, ${count(b.parts.attachments, 'board attachment')}` : ''}${b.parts.lids ? `, ${count(b.parts.lids, 'lid')}` : ''}${b.parts.trays ? `, ${count(b.parts.trays, 'tray')}` : ''}` +
+      `${b.parts.keys ? `, ${count(b.parts.keys, 'connector key')}` : ''}` +
       `${b.parts.dividers ? `, ${b.parts.dividers} removable dividers` : ''}${b.parts.labels ? `, ${b.parts.labels} label plates` : ''}` +
       enclosureCounts(b)
         .map(([k, n]) => `, ${enclosurePartsText(k, n)}`)
@@ -491,7 +492,7 @@ export function bomText(b: Bom): string {
       lines.push('', 'Printers (printing at the same time)');
       for (const p of b.printers) {
         const g = p.grams === null ? '' : `, ${Math.round(p.grams)} g`;
-        lines.push(`  ${p.name}: ${p.plates} plates${g}, ${time(p.seconds)}${p.cost ? `, ${formatMoney(p.cost.total, est.currency)}` : ''}`);
+        lines.push(`  ${p.name}: ${count(p.plates, 'plate')}${g}, ${time(p.seconds)}${p.cost ? `, ${formatMoney(p.cost.total, est.currency)}` : ''}`);
       }
       const slow = slowestPrinter(b);
       lines.push(`  All done in ${b.finish === null || b.finish === undefined ? 'a time not estimated yet' : time(b.finish)}${slow ? `, when the ${slow.name} finishes` : ''}`);
@@ -514,6 +515,7 @@ export const ENCLOSURE_PARTS: Record<EnclosurePartKind, [string, string]> = {
   spacer: ['Spacer strip', 'Spacer strips'],
   cleat: ['Wall cleat', 'Wall cleats'],
   skadisPlate: ['Joint plate', 'Joint plates'],
+  skadisSnap: ['Snap connector', 'Snap connectors'],
   skadisSpacer: ['Standoff spacer', 'Standoff spacers'],
   skadisRim: ['Frame strip', 'Frame strips'],
   skadisHang: ['Part to hang it from', 'Parts to hang it from'],

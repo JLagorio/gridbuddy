@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useStore, useUnits } from '../state/store';
-import { PAPERS, combinedMapSvg, drawerMaps, mapSvg, tilePlan, type DrawerMap, type MapOptions, type Tile } from '../lib/inventory';
+import { PAPERS, combinedMapSvg, drawerMaps, mapSvg, tilePlan, type DrawerMap, type MapOptions, type Tile } from '../lib/drawerMap';
 import { downloadBytes } from '../worker/client';
 import { Segmented, Toggle } from './fields';
 import { encodeQr, qrRects } from '../lib/qrEncode';
@@ -14,7 +14,7 @@ import { boardMap } from '../lib/wall/boardMap';
 
 type Scale = 'fit' | 'actual';
 
-/** The map's QR encoder (inventory.ts MapOptions.qr). */
+/** The map's QR encoder (drawerMap.ts MapOptions.qr). */
 const mapQr = (text: string, ecc: QrEcc) => {
   const code = encodeQr(text, ecc);
   return code && { size: code.size, rects: qrRects(code) };

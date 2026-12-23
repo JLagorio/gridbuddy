@@ -6,7 +6,7 @@
  */
 import type { EnclosurePart, PieceEnclosure } from '../enclosures';
 import type { MeshData, Wasm } from './kernel';
-import { buildSkadisPlate, buildSkadisSpacer, buildSkadisTile } from './skadis';
+import { buildSkadisPlate, buildSkadisSnap, buildSkadisSpacer, buildSkadisTile } from './skadis';
 import { buildSkadisCap, buildSkadisHang, buildSkadisRim } from './skadisParts';
 
 /** A board's tile. */
@@ -15,11 +15,13 @@ export function piece(w: Wasm, e: PieceEnclosure): MeshData {
   throw new Error(`Not a Skådis tile: ${e.kind}`);
 }
 
-/** A board's extra part: a joint plate, a standoff spacer, a frame strip, what it hangs from, a screw cover. */
+/** A board's extra part: a joint plate, a snap connector, a standoff spacer, a frame strip, what it hangs from, a screw cover. */
 export function part(w: Wasm, p: EnclosurePart): MeshData {
   switch (p.kind) {
     case 'skadisPlate':
       return buildSkadisPlate(w, p.plate, p.pinsDown);
+    case 'skadisSnap':
+      return buildSkadisSnap(w, p.snap);
     case 'skadisSpacer':
       return buildSkadisSpacer(w, p.spacer);
     case 'skadisRim':

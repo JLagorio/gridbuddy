@@ -5,29 +5,8 @@ import { DEFAULT_DRAWER, computeLayout } from '../src/lib/layout/drawer';
 import { DEFAULT_SETUP } from '../src/lib/layout/plan';
 import { uniformLayout } from '../src/lib/dividers';
 import { binSpec, planPrint, type NamedDrawer, type PlacedBin } from '../src/lib/project';
-import {
-  binEntries,
-  carryContents,
-  cellName,
-  cleanBinContents,
-  columnName,
-  combinedMapSvg,
-  contentLines,
-  drawerMap,
-  fitLines,
-  inventoryCsv,
-  inventoryRows,
-  mapSvg,
-  mapTiles,
-  PAPERS,
-  sanitizeContents,
-  searchInventory,
-  textWidth,
-  tilePlan,
-  withCompContents,
-  withContents,
-  wrapText,
-} from '../src/lib/inventory';
+import { binEntries, carryContents, cellName, cleanBinContents, columnName, contentLines, inventoryCsv, inventoryRows, sanitizeContents, searchInventory, withCompContents, withContents } from '../src/lib/inventory';
+import { combinedMapSvg, drawerMap, fitLines, mapSvg, mapTiles, PAPERS, textWidth, tilePlan, wrapText } from '../src/lib/drawerMap';
 import { allDrawers, projectFile, useStore } from '../src/state/store';
 import { decodeProject, encodeProject } from '../src/lib/share';
 

@@ -95,7 +95,7 @@ function ContainerHeight({ opts, onChange }: FieldProps) {
 }
 
 /** A container's own fields (drawers, lid, latch, …), under its type's name. */
-function ContainerSection({ opts, onChange, cells }: FieldProps & { cells?: BinCells }) {
+function ContainerSection({ opts, onChange, cells, isNew }: FieldProps & { cells?: BinCells; isNew?: boolean }) {
   const active = activeContainer(opts)!;
   const Fields = containerFields(active.def.kind);
   const kind = active.def.kind;
@@ -105,6 +105,7 @@ function ContainerSection({ opts, onChange, cells }: FieldProps & { cells?: BinC
   return (
     <Section find="container" title={active.def.label}>
       <Fields bin={opts} value={active.opts} onChange={setOwn} onBinChange={onChange} cells={cells ?? binCells(opts)} />
+      {isNew && <div className="field-hint new-size-note">Checked at one cell. Draw it bigger on the grid and it’s checked again at that size.</div>}
     </Section>
   );
 }
@@ -490,7 +491,7 @@ export function BinPanel({ job }: { job: PrintJob }) {
             <p className="field-hint">Select one dispenser to edit its bag size, height and floor.</p>
           </Section>
         ) : container ? (
-          <ContainerSection opts={opts} onChange={onChange} cells={cells} />
+          <ContainerSection opts={opts} onChange={onChange} cells={cells} isNew={!sel} />
         ) : (
           <>
             <Section find="inside" title="Inside" aside={sel && opts.interior === 'compartments' ? <EditWallsLink /> : undefined}>

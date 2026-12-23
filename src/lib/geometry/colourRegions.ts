@@ -67,7 +67,7 @@ export function specRole(spec: MeshSpec | undefined): ColourRole {
         ? 'caseLid'
         : k === 'handle'
           ? 'caseHandle'
-          : k === 'spacer' || k === 'skadisPlate' || k === 'skadisSpacer'
+          : k === 'spacer' || k === 'skadisPlate' || k === 'skadisSnap' || k === 'skadisSpacer'
             ? 'plateAccent'
             : k === 'cleat' || k === 'skadisRim' || k === 'skadisHang' || k === 'skadisCap'
               ? 'wallGrid'

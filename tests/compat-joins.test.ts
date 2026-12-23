@@ -34,7 +34,8 @@ describe('the wall planner and boards built from tiles', () => {
     expect(boardSettings().layout).toBe('tiles');
     const area = { x: 0, y: 0, w: 1000, h: 800 };
     const t = oneTile(area, DEFAULT_SETUP, boardSettings());
-    expect(t).toEqual(oneTile(area, DEFAULT_SETUP, DEFAULT_SKADIS));
+    // Joined with snap connectors, as new boards are: no tabs, so the whole bed.
+    expect(t).toEqual(oneTile(area, DEFAULT_SETUP, { ...DEFAULT_SKADIS, join: 'snap' }));
     const id = addBoardHere('board', { ...area, w: t.w, h: t.h });
     const board = allDrawers(s()).find((d) => d.id === id)!;
     expect(board.drawer.skadis?.layout).toBeUndefined();

@@ -1,3 +1,4 @@
+import { count } from '../units';
 import { zipSync, strToU8 } from 'fflate';
 import type { MeshData } from '../geometry/kernel';
 import { assemblyMaps, plateContents, printerFolder, type JobPlate, type MeshLookup, type PrintJob } from '../project';
@@ -300,7 +301,7 @@ function readme(job: PrintJob, setup: PrintSetup) {
       const box = board ? d.enclosure?.box : undefined;
       const size = box ? `${round(box.x1 - box.x0)} × ${round(box.y1 - box.y0)} mm` : `${round(d.layout.plateW)} × ${round(d.layout.plateD)} mm, ${d.layout.nx} × ${d.layout.ny} cells`;
       const what = board ? 'attachments' : 'bins';
-      const status = d.haveBaseplate ? `not printed (you have it): just ${what}` : d.plateCount ? `${d.plan.pieces.length} pieces` : `not included in this print: just ${what}`;
+      const status = d.haveBaseplate ? `not printed (you have it): just ${what}` : d.plateCount ? count(d.plan.pieces.length, 'piece') : `not included in this print: just ${what}`;
       return `${d.name ? `${d.name}: ` : ''}${name} ${size}, ${status}`;
     }),
     '',

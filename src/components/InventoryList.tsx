@@ -1,3 +1,4 @@
+import { count } from '../lib/units';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import { attachmentEntries, binEntries, hasInventory, inventoryCsv, searchInventory, type AttachmentEntry, type BinEntry } from '../lib/inventory';
@@ -115,7 +116,7 @@ export function InventoryDialog({ onClose }: { onClose: () => void }) {
           return (
             <section key={d.id} className="inventory-drawer">
               <h3>
-                {d.name} <small className="muted">{d.bins.length} bins</small>
+                {d.name} <small className="muted">{count(d.bins.length, 'bin')}</small>
               </h3>
               <table className="inventory-table">
                 <thead>
@@ -148,7 +149,7 @@ export function InventoryDialog({ onClose }: { onClose: () => void }) {
           return (
             <section key={d.id} className="inventory-drawer">
               <h3>
-                {d.name} <small className="muted">{d.drawer.attachments?.length ?? 0} parts on the board</small>
+                {d.name} <small className="muted">{count(d.drawer.attachments?.length ?? 0, 'part')} on the board</small>
               </h3>
               <table className="inventory-table">
                 <thead>
@@ -206,7 +207,7 @@ export function ContentsSection() {
       </div>
       <div className="field-hint">
         {entries.length
-          ? `${listed} of ${entries.length} bins have a label or contents. Add contents in the Bins tab under “What's in it”.`
+          ? `${listed} of ${count(entries.length, 'bin')} ${listed === 1 ? 'has' : 'have'} a label or contents. Add contents in the Bins tab under “What's in it”.`
           : 'No bins yet.'}
       </div>
       {open === 'map' && <DrawerMapDialog initialScope={printScope === 'active' ? 'active' : 'all'} onClose={() => setOpen(null)} />}

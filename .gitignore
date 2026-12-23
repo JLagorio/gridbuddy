@@ -5,3 +5,6 @@ out
 .DS_Store
 .cache
 .claude/worktrees/
+
+# Third-party print files kept for local reference only (not ours to redistribute)
+docs/print-files/

@@ -82,7 +82,8 @@ export function boardSettings(): SkadisOptions {
   const last = allDrawers(useStore.getState())
     .filter((d) => d.drawer.enclosure === 'skadis')
     .pop()?.drawer.skadis;
-  return { ...DEFAULT_SKADIS, ...last, zones: [] };
+  // The project's first board keeps its slots even across seams and joins with snap connectors, as every new board does (store.ts addDrawer).
+  return { ...DEFAULT_SKADIS, ...(last ?? { continuous: true, join: 'snap' as const }), zones: [] };
 }
 
 /**

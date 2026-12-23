@@ -142,3 +142,18 @@ svg text.pm-mark {
 svg text.pm-mark.changed {
   fill: var(--accent);
 }
+
+/* What "+" adds to a hexagon board: whole ones or halves. */
+.bt-pieces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 14px 0;
+}
+.bt-pieces button.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.bt-square {
+  margin-left: auto;
+}

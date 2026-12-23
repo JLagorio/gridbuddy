@@ -1,3 +1,4 @@
+import { count } from '../lib/units';
 import { Fragment, useMemo, useRef, useState } from 'react';
 import { allDrawers, printDrawers, selectedPrintIds, useStore, useUnits } from '../state/store';
 import { LengthInput, Section, Segmented, Toggle } from './fields';
@@ -232,7 +233,7 @@ export function PrintPanel({ job }: { job: PrintJob }) {
                     { value: 'pick' as const, label: 'Choose' },
                   ]
                 : []),
-              { value: 'selected', label: `Selected ${selectedThings} (${nSelected})`, title: selectedBoard ? 'Just the bins and attachments selected on the Attachments tab, without the board' : 'Just the bins selected on the Bins tab, without the baseplate' },
+              { value: 'selected', label: drawers.length > 1 ? `Selected (${nSelected})` : `Selected ${selectedThings} (${nSelected})`, title: selectedBoard ? 'Just the bins and attachments selected on the Attachments tab, without the board' : 'Just the bins selected on the Bins tab, without the baseplate' },
             ]}
             onChange={(scope) =>
               store.setPrintScope(scope, scope === 'pick' && !store.printPick.length ? [store.activeDrawerId] : undefined)
@@ -243,7 +244,7 @@ export function PrintPanel({ job }: { job: PrintJob }) {
               {drawers.map((d) => (
                 <Toggle
                   key={d.id}
-                  label={`${d.name} · ${d.bins.length} bins`}
+                  label={`${d.name} · ${count(d.bins.length, 'bin')}`}
                   checked={store.printPick.includes(d.id)}
                   onChange={(on) =>
                     store.setPrintScope(
@@ -410,7 +411,7 @@ export function PrintPanel({ job }: { job: PrintJob }) {
             {job.printers
               ? 'One file per printer, with its own plates, nozzle, material and process. Open each one and slice its plates.'
               : printer.bambu
-              ? `All ${job.plates.length} plates in one file, set up for the ${printer.name} with your nozzle, material and process. Open it and slice the plates.`
+              ? `${job.plates.length === 1 ? 'The plate in a' : `All ${job.plates.length} plates in one`} file, set up for the ${printer.name} with your nozzle, material and process. Open it and slice.`
               : 'All plates in one Bambu/Orca-style project. Other slicers: use the per-plate zip.'}
           </div>
           <div className="field">
@@ -535,7 +536,7 @@ export function PrintPanel({ job }: { job: PrintJob }) {
         />
         <div className="summary">
           <div className="summary-big">
-            {nPieces} <small>pieces</small> · {nBasePlates} <small>plates</small>
+            {nPieces} <small>{nPieces === 1 ? 'piece' : 'pieces'}</small> · {nBasePlates} <small>{nBasePlates === 1 ? 'plate' : 'plates'}</small>
           </div>
           <dl>
             {multi ? (

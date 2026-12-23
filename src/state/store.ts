@@ -583,7 +583,7 @@ export const useStore = create<Store>()(
             // For a baseplate you have: given by its cells, and nothing of it prints.
             ...(o.haveBaseplate && !o.skadis ? { mode: 'grid' as const, haveBaseplate: true as const } : {}),
             // A pegboard built from tiles, one to start (geometry/skadis.ts).
-            ...(o.skadis ? { enclosure: 'skadis' as const, skadis: { ...NEW_SKADIS } } : {}),
+            ...(o.skadis ? { enclosure: 'skadis' as const, skadis: { ...NEW_SKADIS, join: 'snap' as const } } : {}),
           },
           baseplate: { ...s.baseplate },
           bins: [],
