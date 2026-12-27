@@ -14,7 +14,8 @@ import {
 } from '../lib/geometry/skadis';
 import type { PrintJob } from '../lib/project';
 import { skadisAreas } from '../lib/enclosures';
-import { hexCells, tilesForSpace } from '../lib/geometry/skadisTiles';
+import type { PrintSetup } from '../lib/layout/plan';
+import { hexCell, hexCells, tilesForSpace } from '../lib/geometry/skadisTiles';
 import { Find } from './findContext';
 import { FindPanel, MoreInAll } from './find';
 import { SKADIS_INDEX } from './skadisIndex';
@@ -57,6 +58,8 @@ export function SkadisPanel({ job }: { job: PrintJob }) {
   const setup = useStore((s) => s.setup);
   const areas = skadisAreas(setup);
   const sizes = tileSizes(o, areas);
+  const setSetup = useStore((s) => s.setSetup);
+  const roomier = hex && !have ? largerHexagon(o, setup) : null;
   /** Built from tiles from now on: a board of one tile gets as many as about fill its space (a honeycomb's rows half a hexagon over in turn). */
   const toTiles = () => set({ layout: 'tiles', tiles: o.tiles.length === 1 ? tilesForSpace(o, areas, o.width, o.height) : o.tiles });
   const sizeKey = !o.tileSize ? 'auto' : sizes.some((v) => v === o.tileSize) ? String(o.tileSize) : 'other';
@@ -279,6 +282,20 @@ export function SkadisPanel({ job }: { job: PrintJob }) {
               {o.continuous ? <p className="field-hint">Tile gap: 0 mm. Continuous inserts need tiles to meet edge-to-edge.</p> : <LengthInput label="Gap between" value={o.hexGap} min={0} max={50} onChange={(hexGap) => set({ hexGap })} />}
             </div>
             <div className="field-hint">{byTiles ? 'Between neighbouring hexagons.' : 'Corner to corner. Empty: the largest the bed and the space take.'}</div>
+            {roomier && (
+              <div className="field-hint">
+                A {fmt(roomier.w)} × {fmt(roomier.h)} hexagon fits your bed if the edge margin is {fmt(roomier.margin)} instead of {fmt(setup.plateMargin)}.{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSetup({ plateMargin: roomier.margin });
+                    set({ tileSize: 0, tileHeight: 0, hexWidth: 0 });
+                  }}
+                >
+                  Use {fmt(roomier.w)} × {fmt(roomier.h)}
+                </button>
+              </div>
+            )}
           </Find>
         )}
         <div className="summary">
@@ -610,6 +627,22 @@ export function SkadisPanel({ job }: { job: PrintJob }) {
       </Section>
     </FindPanel>
   );
+}
+
+/** The least an edge margin is cut to for a larger hexagon, mm. */
+const LEAST_MARGIN = 5;
+
+/** A larger hexagon than the largest now, for a slightly smaller edge margin (one printer: several have a margin each). */
+function largerHexagon(o: SkadisOptions, setup: PrintSetup): { w: number; h: number; margin: number } | null {
+  if (setup.printers?.length) return null;
+  const planned = { ...plannedSkadis(o), tileSize: 0 };
+  const now = hexCell(planned, skadisAreas(setup));
+  for (let margin = Math.ceil(setup.plateMargin) - 1; margin >= LEAST_MARGIN; margin--) {
+    const c = hexCell(planned, skadisAreas({ ...setup, plateMargin: margin }));
+    if (!c.fits || (now.fits && c.w * c.h <= now.w * now.h * 1.05)) continue;
+    return o.layout === 'tiles' || (c.w <= o.width && c.h <= o.height) ? { w: c.w, h: c.h, margin } : null;
+  }
+  return null;
 }
 
 /** Tile sizes to pick from that fit the bed, mm: hexagons that keep one lattice, corner to corner (the four largest), or rectangles in whole steps. */

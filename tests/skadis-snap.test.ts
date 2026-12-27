@@ -20,6 +20,7 @@ import {
   skadisSnapPart,
   skadisTileSpecs,
   snapOutline,
+  tileBounds,
   type SkadisOptions,
 } from '../src/lib/geometry/skadis';
 import '../src/lib/geometry/skadisTiles';
@@ -34,6 +35,9 @@ const BED = [{ w: 236, d: 236 }];
 const opts = (o: Partial<SkadisOptions> = {}) => sanitizeSkadis({ ...DEFAULT_SKADIS, join: 'snap', ...o });
 /** 2 × 2 tiles of 120 mm, slots running on across the seams. */
 const FOUR = opts({ ...NEW_SKADIS, join: 'snap', tileSize: 120, tiles: [[0, 0], [1, 0], [0, 1], [1, 1]] });
+/** Hexagons as large as a 256 mm bed takes with an 8 mm margin, one on each kind of side. */
+const BED_8 = [{ w: 240, d: 240 }];
+const BIG_HEX = opts({ ...NEW_SKADIS, join: 'snap', shape: 'hex', tileSize: 0, tiles: [[0, 0], [1, 0], [0, 1]] });
 const solid = (m: MeshData) => w.Manifold.ofMesh(new w.Mesh({ numProp: 3, vertProperties: m.positions, triVerts: m.indices }));
 const drawer = (skadis: SkadisOptions): NamedDrawer => ({
   id: 'b',
@@ -66,17 +70,16 @@ describe('Skådis snap connectors', () => {
   });
 
   it('fit the pocket the tiles make together, touching nothing', () => {
-    for (const o of [FOUR, opts({ width: 400, height: 300 }), opts({ ...NEW_SKADIS, join: 'snap', shape: 'hex', tileSize: 150, tiles: [[0, 0], [1, 0]] })]) {
-      const plan = planSkadis(o, BED);
+    for (const o of [FOUR, opts({ width: 400, height: 300 }), opts({ ...NEW_SKADIS, join: 'snap', shape: 'hex', tileSize: 150, tiles: [[0, 0], [1, 0]] }), BIG_HEX]) {
+      const plan = planSkadis(o, o === BIG_HEX ? BED_8 : BED);
       const specs = skadisTileSpecs(plan, o);
       expect(plan.joints.length).toBeGreaterThan(0);
       // Tiles as they lie face down on the wall's axes: the build mirrors x.
       const tiles = specs.map((spec, i) => {
         const m = solid(buildSkadisTile(w, spec)).mirror([1, 0, 0]);
-        const x1 = Math.min(...spec.outline.map((p) => p[0]));
-        const y1 = Math.min(...spec.outline.map((p) => p[1]));
-        const b = m.boundingBox();
-        return m.translate([plan.tiles[i].x0 + x1 - b.min[0], plan.tiles[i].y0 + y1 - b.min[1], 0]);
+        // By its outline, as built: a slot can cut away the very tip of a corner.
+        const at = tileBounds(spec);
+        return m.translate([plan.tiles[i].x0 + at.x0 + at.w, plan.tiles[i].y0 + at.y0, 0]);
       });
       const board = w.Manifold.union(tiles);
       const snap = solid(buildSkadisSnap(w, skadisSnapPart()));
@@ -90,6 +93,30 @@ describe('Skådis snap connectors', () => {
         expect(board.intersect(box).volume()).toBeCloseTo(400 * SKADIS.snap.t - nominal + post, 1);
       }
     }
+  });
+
+  it('hold 200 × 240 mm hexagons on all six sides, clear of every slot, halves too', () => {
+    const plan = planSkadis(BIG_HEX, BED_8);
+    expect([plan.hex!.w, plan.hex!.h]).toEqual([200, 240]);
+    expect(plan.warnings).toEqual([]);
+    // Three on the upright side, two on each slanted one.
+    expect(plan.joints).toHaveLength(7);
+    // The 10 mm margin's bed keeps the size it had.
+    expect(planSkadis(BIG_HEX, BED).hex!.h).toBe(160);
+    const { slotW, slotL, chamfer } = plannedSkadis(BIG_HEX);
+    for (const j of plan.joints)
+      for (const [x, y] of plan.hex!.usable!) {
+        const gap = Math.hypot(Math.max(0, Math.abs(x - j.x) - 10), Math.max(0, Math.abs(y - j.y) - 10 - (slotL - slotW) / 2)) - slotW / 2;
+        expect(gap).toBeGreaterThanOrEqual(chamfer + 1.1 - 0.01);
+      }
+    const cut = opts({ ...BIG_HEX, tiles: [[0, 0], [1, 0], [0, 1], [-1, 0], [0, -1]], parts: { '-1,0': 'right', '0,-1': 'top' } });
+    const halves = planSkadis(cut, BED_8);
+    expect(halves.warnings).toEqual([]);
+    for (const t of [4, 5]) expect(halves.hex!.tilePockets![t - 1].length).toBeGreaterThan(0);
+    for (const spec of skadisTileSpecs(halves, cut)) expect(solid(buildSkadisTile(w, spec)).decompose()).toHaveLength(1);
+    const job = planPrint([drawer(BIG_HEX)], { ...DEFAULT_SETUP, plateMargin: 8 }, { baseplate: true, bins: true });
+    expect(job.warnings).toEqual([]);
+    for (const p of Object.values(job.parts)) expect(checkPart(w, buildMesh(w, job.meshes[p.meshKey])).issues.filter((i) => i.severity === 'error'), p.name).toEqual([]);
   });
 
   it('never overlap each other or a slot, whatever the pattern, and tiles stay printable', () => {

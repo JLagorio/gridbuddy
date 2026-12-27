@@ -189,8 +189,20 @@ export function hexCells(o: SkadisOptions, areas: BedArea[]): HexCell[] {
   }
   if (o.join !== 'snap' || !o.continuous) return out;
   // Snap connectors hold every side: the sizes with room for them on all six, if any fit.
-  const all = out.filter((c) => hexSnapSites(o, c.poly).every((s) => s.length));
+  const all = out.filter((c) => snapsAllRound(o, c));
   return all.some((c) => c.fits) ? all : out;
+}
+
+/** Whether a hexagon has room for snap connectors on every side; kept, as each plan asks it of every size. */
+const allRound = new Map<string, boolean>();
+function snapsAllRound(o: SkadisOptions, c: HexCell): boolean {
+  const key = [c.a, c.b, o.pitch, o.pattern, o.slotW, o.slotL, o.chamfer].join();
+  let ok = allRound.get(key);
+  if (ok === undefined) {
+    if (allRound.size > 5000) allRound.clear();
+    allRound.set(key, (ok = hexSnapSites(o, c.poly).every((s) => s.length)));
+  }
+  return ok;
 }
 
 /** The hexagon tile for a board: nearest the size picked (corner to corner), or the largest that fits the bed, a less regular one only when it is much larger. */

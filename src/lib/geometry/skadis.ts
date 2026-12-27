@@ -1276,6 +1276,45 @@ function toSegment(x: number, y: number, [a, b]: [Vec2, Vec2]): number {
 }
 
 /**
+ * Places for snap connectors along a slanted side (from its middle, left end to right end) that misses the lattice
+ * points: the roomiest spot in each stretch where the pocket keeps its wall to every slot. Mirrored about the side's
+ * middle, as the slots are.
+ */
+function besideLattice(o: SkadisOptions, lo: Vec2, hi: Vec2, par: number): Vec2[] {
+  const P = o.pitch;
+  const half = SKADIS.snap.size / 2;
+  const line = (o.slotL - o.slotW) / 2;
+  const wall = o.slotW / 2 + o.chamfer + 1.1;
+  const room = (x: number, y: number) => {
+    let least = Infinity;
+    for (let i = Math.floor(x / P) - 1; i <= Math.floor(x / P) + 2; i++)
+      for (let j = Math.floor(y / P) - 1; j <= Math.floor(y / P) + 2; j++)
+        if (patternSlot(o.pattern, i + par, j + par))
+          least = Math.min(least, Math.hypot(Math.max(0, Math.abs(i * P - x) - half), Math.max(0, Math.abs(j * P - y) - half - line)));
+    return least - wall;
+  };
+  const [mx, my] = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2];
+  const slope = (hi[1] - lo[1]) / (hi[0] - lo[0]);
+  const reach = (hi[0] - lo[0]) / 2 - half - 1.2;
+  const step = 0.1;
+  // From the middle out: the other half is its mirror image.
+  const found: number[] = [];
+  let best: { n: number; room: number } | null = null;
+  const last = Math.floor(reach / step);
+  for (let n = 0; n <= last + 1; n++) {
+    const free = n > last ? -1 : room(mx + n * step, my + n * step * slope);
+    if (free >= -EPS) {
+      if (!best || free > best.room + EPS) best = { n, room: free };
+    } else if (best) {
+      found.push(best.n);
+      best = null;
+    }
+  }
+  const all = [...found.filter((n) => n > 0).map((n) => -n).reverse(), ...found];
+  return all.map((n) => [r3(mx + n * step), r3(my + n * step * slope)]);
+}
+
+/**
  * Where snap connectors go on a hexagon's sides (its first three, from its middle; the others are the same a step
  * over): on lattice points along each, two steps apart and even about its middle, clear of the slots and the corners.
  */
@@ -1310,8 +1349,11 @@ export function hexSnapSites(o: SkadisOptions, poly: Vec2[]): Vec2[][] {
       const p: Vec2 = axis ? [on, v] : [v, on];
       if (clear(p[0], p[1])) sites.push(p);
     }
+    // A slanted side can pass beside every lattice point (200 × 240): then where along it there is most room between the slots.
+    const beside = !sites.length && axis === 0;
+    if (beside) sites.push(...besideLattice(o, lo, hi, par));
     // Two steps apart: the most that fit, the evenest about the middle.
-    const apart = Math.max(SKADIS.snap.every, o.pattern === 'dense' ? P : 2 * P) - EPS;
+    const apart = (beside ? SKADIS.snap.every : Math.max(SKADIS.snap.every, o.pattern === 'dense' ? P : 2 * P)) - EPS;
     const runs = sites.map((_, from) =>
       sites.slice(from).reduce<Vec2[]>((at, p) => (at.length && Math.hypot(p[0] - at[at.length - 1][0], p[1] - at[at.length - 1][1]) < apart ? at : [...at, p]), []),
     );
