@@ -237,7 +237,7 @@ export function SkadisPanel({ job }: { job: PrintJob }) {
               }
               hint={
                 hex
-                  ? `Top corner to bottom corner${info?.hexW && info.hexH ? ` (${fmt(info.hexH)}, ${fmt(info.hexW)} across, now)` : ''}. Hexagons come in the sizes that keep every one’s slots on one lattice${p.join === 'snap' ? ', and with snap connectors those that join evenly on all six sides and cut into halves' : ''}.`
+                  ? `Top corner to bottom corner${info?.hexW && info.hexH ? ` (${fmt(info.hexH)}, ${fmt(info.hexW)} across, now)` : ''}. Hexagons come in the sizes that keep every one’s slots on one lattice${p.join === 'snap' ? ', and with snap connectors those that join evenly on all six sides and cut into halves' : ''}.${info?.hexTilt ? ` They print turned ${info.hexTilt}° on the plate, which is how this size fits your bed.` : ''}`
                   : `In whole steps of the lattice${info?.tileW ? ` (${fmt(info.tileW)} × ${fmt(info.tileD)} printed now${p.join === 'both' || p.join === 'tabs' ? ', with its tabs' : ''})` : ''}.${p.join === 'snap' ? ' With snap connectors an even number of steps, so any tile fits beside any other.' : ''}`
               }
             />

@@ -348,7 +348,7 @@ export interface SkadisPlan {
    * bottom-left at 0, 0) and the pockets for joint plates on its back (by centre, tile coordinates); `polys`: each
    * tile's own corners, where some are cut to a half or a quarter.
    */
-  hex?: { w: number; h: number; centres: Vec2[]; poly?: Vec2[]; pockets?: Vec2[]; cuts?: Vec2[][]; usable?: Vec2[]; tilePockets?: Vec2[][]; polys?: Vec2[][] };
+  hex?: { w: number; h: number; centres: Vec2[]; poly?: Vec2[]; pockets?: Vec2[]; cuts?: Vec2[][]; usable?: Vec2[]; tilePockets?: Vec2[][]; polys?: Vec2[][]; tilts?: number[] };
   /**
    * Built from tiles: tile (q, r)'s place is origin + q·`q` + r·`r` (a hexagon's centre, a rectangle's
    * bottom-left corner), `at` each tile's (q, r) in tile order.
@@ -496,6 +496,32 @@ export function maxHexWidth(areas: BedArea[]): number {
 }
 
 export const fitsArea = (w: number, d: number, areas: BedArea[]) => areas.some((a) => (w <= a.w + EPS && d <= a.d + EPS) || (d <= a.w + EPS && w <= a.d + EPS));
+
+/**
+ * The turn, in whole degrees, that a polygon prints at: 0 when it fits a bed
+ * area straight, else the one that leaves the most room round it; null when
+ * none fits.
+ */
+export function tiltToFit(pts: Vec2[], areas: BedArea[]): number | null {
+  let best: number | null = null;
+  let room = -EPS;
+  for (let deg = 0; deg < 90; deg++) {
+    const b = turnedBox(pts, deg);
+    const left = Math.max(...areas.flatMap((a) => [Math.min(a.w - b.w, a.d - b.d), Math.min(a.w - b.d, a.d - b.w)]));
+    if (!deg && left >= -EPS) return 0;
+    if (left > room + EPS) [best, room] = [deg, left];
+  }
+  return best;
+}
+
+/** The box round points turned `deg` counterclockwise about the origin. */
+function turnedBox(pts: Vec2[], deg: number): { x0: number; y0: number; w: number; d: number } {
+  const [c, s] = [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)];
+  const xs = pts.map(([x, y]) => x * c - y * s);
+  const ys = pts.map(([x, y]) => x * s + y * c);
+  const [x0, y0] = [Math.min(...xs), Math.min(...ys)];
+  return { x0, y0, w: Math.max(...xs) - x0, d: Math.max(...ys) - y0 };
+}
 
 /**
  * Planning a board built from tiles (skadisTiles.ts: the tiles' size, where
@@ -1640,6 +1666,8 @@ export interface SkadisTileSpec {
   text?: { text: string; x: number; y: number; w: number; h: number; inlay?: true }[];
   /** Magnet pockets from the back, by centre. */
   magnets?: Vec2[];
+  /** Turned this far counterclockwise on the plate, degrees, to fit the bed (a large hexagon). */
+  tilt?: number;
 }
 
 /** The frame strips' pins: hole depth in the front (leaving 0.8 mm under an LED channel), and pin length. */
@@ -1716,6 +1744,7 @@ export function skadisTileSpecs(plan: SkadisPlan, raw: SkadisOptions): SkadisTil
       mounts: plan.hex!.cuts
         ? plan.mounts.filter((m) => m.tile === t.id).map((m) => ({ x: r3(m.x - t.x0), y: r3(m.y - t.y0), screw: m.screw }))
         : local,
+      ...(plan.hex!.tilts?.[i] ? { tilt: plan.hex!.tilts[i] } : {}),
     }));
   }
   const L = plan.lattice;
@@ -1834,6 +1863,32 @@ export function tileBounds(spec: SkadisTileSpec): { x0: number; y0: number; w: n
   const x1 = Math.max(...spec.outline.map((p) => p[0]), ...spec.tabs.filter((b) => b.dir === 'x').map((b) => b.x + reach));
   const y1 = Math.max(...spec.outline.map((p) => p[1]), ...spec.tabs.filter((b) => b.dir === 'y').map((b) => b.y + reach));
   return { x0: r3(x0), y0: r3(y0), w: r3(x1 - x0), d: r3(y1 - y0), h: r3(spec.t + spec.posts) };
+}
+
+/** A tile's outline face down, before it's turned on the plate. */
+const faceDown = (spec: SkadisTileSpec) => spec.outline.map(([x, y]): Vec2 => [-x, y]);
+
+/** A tile's box as it prints: turned to fit the bed, if it is (`tilt`). */
+export function tileFootprint(spec: SkadisTileSpec): { w: number; d: number; h: number } {
+  const { w, d, h } = tileBounds(spec);
+  if (!spec.tilt) return { w, d, h };
+  const b = turnedBox(faceDown(spec), spec.tilt);
+  return { w: r3(b.w), d: r3(b.d), h };
+}
+
+/**
+ * How the drawer view shows a tile face up: the turn for its mesh (degrees
+ * about x, y, then z), and where the turned box's min corner goes from the
+ * tile's own origin.
+ */
+export function tileFaceUp(spec: SkadisTileSpec): { turn: Vec3; at: Vec2 } {
+  const { x0, y0 } = tileBounds(spec);
+  if (!spec.tilt) return { turn: [0, 180, 0], at: [x0, y0] };
+  const print = turnedBox(faceDown(spec), spec.tilt);
+  // The mesh's box turned back is larger than the tile: its corner is outside the tile's own box.
+  const back = turnedBox([[0, 0], [-print.w, 0], [-print.w, print.d], [0, print.d]], spec.tilt);
+  const origin = turnedBox([[print.x0, -print.y0]], spec.tilt);
+  return { turn: [0, 180, spec.tilt], at: [r3(back.x0 - origin.x0), r3(back.y0 - origin.y0)] };
 }
 
 /** A convex polygon (CCW) with its corners rounded to radius `r`. */
@@ -2125,13 +2180,15 @@ export function buildSkadisTile(w: Wasm, spec: SkadisTileSpec): MeshData {
     const inlay = inlaid.length ? splitInlay(s, body, s.t(w.Manifold.union(inlaid))) : null;
     if (inlay) body = inlay.body;
     // Face down: turned over about the y axis (x mirrored, front on the bed).
-    const down = s.t(body.mirror([1, 0, 0]));
+    const flat = s.t(body.mirror([1, 0, 0]));
+    const down = spec.tilt ? s.t(flat.rotate([0, 0, spec.tilt])) : flat;
     // Placed by its planned bounds, not the mesh's: a slot at a hexagon's corner takes the corner itself.
     const b = tileBounds(spec);
-    const to: Vec3 = [b.x0 + b.w, -b.y0, -down.boundingBox().min[2]];
+    const box = spec.tilt ? turnedBox(faceDown(spec), spec.tilt) : { x0: -b.x0 - b.w, y0: b.y0 };
+    const to: Vec3 = [-box.x0, -box.y0, -down.boundingBox().min[2]];
     const out = s.t(down.translate(to));
     assertValid(out, 'Skådis tile');
-    const fill = inlay?.fill ? s.t(s.t(inlay.fill.mirror([1, 0, 0])).translate(to)) : null;
+    const fill = inlay?.fill ? s.t(s.t(s.t(inlay.fill.mirror([1, 0, 0])).rotate([0, 0, spec.tilt ?? 0])).translate(to)) : null;
     return addInlay(toMeshData(out), fill, { name: 'Zone text', role: 'wallText', filament: 2 });
   } finally {
     s.dispose();

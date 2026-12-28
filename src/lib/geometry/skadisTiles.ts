@@ -19,6 +19,7 @@ import {
   platesFit,
   roundedPolygon,
   setTilesPlanner,
+  tiltToFit,
   type BedArea,
   type HexPart,
   type RectTiles,
@@ -118,6 +119,9 @@ function rectCells(o: SkadisOptions, areas: BedArea[]): RectCells {
   return best;
 }
 
+/** A polygon turned face down, as a tile prints. */
+const mirrored = (poly: Vec2[]) => poly.map(([x, y]): Vec2 => [-x, y]);
+
 /** A convex polygon (CCW) drawn in by `d` all round. */
 function insetPolygon(pts: Vec2[], d: number): Vec2[] {
   const n = pts.length;
@@ -138,7 +142,7 @@ function insetPolygon(pts: Vec2[], d: number): Vec2[] {
  * A hexagon tile on one lattice (corners up and down): its neighbour up and to the right is `a` steps across and `b`
  * up, the one to its right 2a across; its corners (CCW from the top one, its box's bottom-left at 0, 0), its size
  * (w across the flats, h corner to corner), how far from regular (0.05: 5% taller or flatter) and whether it fits the
- * bed.
+ * bed (a continuous one turned on it, if it only fits that way).
  */
 export interface HexCell {
   a: number;
@@ -184,7 +188,7 @@ export function hexCells(o: SkadisOptions, areas: BedArea[]): HexCell[] {
       const poly = cell.map(([x, y]) => [r3(x + w / 2), r3(y + h / 2)] as Vec2);
       const round = roundedPolygon(poly, o.corner);
       const ext = (k: 0 | 1) => Math.max(...round.map((p) => p[k])) - Math.min(...round.map((p) => p[k]));
-      out.push({ a, b, poly, w, h, off: r3(off), fits: o.continuous ? fitsArea(w, h, areas) : fitsArea(ext(0), ext(1), areas) });
+      out.push({ a, b, poly, w, h, off: r3(off), fits: o.continuous ? tiltToFit(mirrored(poly), areas) !== null : fitsArea(ext(0), ext(1), areas) });
     }
   }
   if (o.join !== 'snap' || !o.continuous) return out;
@@ -251,6 +255,11 @@ function planHexTiles(o: SkadisOptions, areas: BedArea[]): SkadisPlan {
   const H = r3(Math.max(...tiles.map((t) => t.y1)));
   const n = (v: number[]) => Math.max(...v) - Math.min(...v) + 1;
   const plan = hexPlan({ ...o, width: W, height: H }, W, H, hw, hh, tiles, centres, Math.ceil(n(cs) / 2), n(rs), c.poly, grid, polys);
+  // Those that only fit the bed turned on it.
+  if (o.continuous) {
+    const tilts = tiles.map((_, i) => tiltToFit(mirrored(polys?.[i] ?? c.poly), areas) ?? 0);
+    if (tilts.some(Boolean)) plan.hex!.tilts = tilts;
+  }
   // Joint plates across the gap between two side by side, in pockets at the middle of every hexagon's upright edges
   // (so they're all one part), hold them in line: a part across the two finds its slots. They need room clear of the slots.
   if (o.join === 'none' || o.join === 'snap') return plan;

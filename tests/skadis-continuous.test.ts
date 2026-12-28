@@ -158,7 +158,8 @@ describe('continuous hexagon boards', () => {
       }
       const specs = skadisTileSpecs(p, o);
       expect(specs.every((s) => s.mounts.filter((m) => m.screw).length >= 2)).toBe(true);
-      const mesh = buildSkadisTile(w, specs[0]);
+      // Straight, as its coordinates are: the bed's turn is tests/skadis-tilt.test.ts's.
+      const mesh = buildSkadisTile(w, { ...specs[0], tilt: undefined });
       expect(checkPart(w, mesh).issues.filter((issue) => issue.severity === 'error')).toEqual([]);
       const bounds = tileBounds(specs[0]);
       for (const mount of specs[0].mounts.filter((m) => m.screw)) {

@@ -62,7 +62,7 @@ describe('even snap connectors', () => {
   });
 
   it('hold every side two hexagons share, two on an upright one and one on a slanted one', () => {
-    const p = planSkadis(opts({ tiles: [[0, 0], [1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]] }), BED);
+    const p = planSkadis(opts({ tiles: [[0, 0], [1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]], tileSize: 160 }), BED);
     expect(p.hex).toMatchObject({ w: 160, h: 160 });
     expect(p.joints.filter((j) => j.seam === 'x')).toHaveLength(4 * 2);
     expect(p.joints.filter((j) => j.seam === 'y')).toHaveLength(8);
@@ -104,7 +104,8 @@ describe('half hexagons', () => {
       const p = planSkadis(o, BED);
       const specs = skadisTileSpecs(p, o);
       const tiles = specs.map((s, i) => {
-        const mesh = buildSkadisTile(w, s);
+        // Straight, as its coordinates are: the bed's turn is tests/skadis-tilt.test.ts's.
+        const mesh = buildSkadisTile(w, { ...s, tilt: undefined });
         expect(checkPart(w, mesh).issues.filter((q) => q.severity === 'error')).toEqual([]);
         expect(solid(mesh).decompose()).toHaveLength(1);
         expect(s.mounts.some((m) => m.screw), `screw in ${o.parts?.[String(o.tiles[i])] ?? 'whole'}`).toBe(true);

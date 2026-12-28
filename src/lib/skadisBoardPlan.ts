@@ -31,6 +31,8 @@ import {
   snapsBetween,
   snapsFit,
   tileBounds,
+  tileFaceUp,
+  tileFootprint,
   type SkadisOptions,
   type SkadisPlan,
   type SkadisRimPart,
@@ -83,6 +85,9 @@ export function planSkadisBoard(d: Parameters<typeof planEnclosure>[0], layout: 
   const specs = skadisTileSpecs(plan, o);
   const pieces = plan.tiles.map(pieceOfTile);
   const bounds = specs.map(tileBounds);
+  // As they print, and turned face up in the drawer view.
+  const prints = specs.map(tileFootprint);
+  const faceUp = specs.map(tileFaceUp);
   const warnings = [...plan.warnings];
   if (asked.join === 'snap' && raw.join !== 'snap')
     warnings.push(
@@ -94,7 +99,7 @@ export function planSkadisBoard(d: Parameters<typeof planEnclosure>[0], layout: 
     );
   if (plan.error) warnings.push(plan.error);
   const byId = new Map(pieces.map((p, i) => [p.id, i]));
-  const sizeOfPiece = (p: PieceDef) => bounds[byId.get(p.id)!];
+  const sizeOfPiece = (p: PieceDef) => prints[byId.get(p.id)!];
   const bp: BaseplatePlan = {
     pieces,
     plates: packPieces(pieces, sizeOfPiece, setup),
@@ -107,9 +112,9 @@ export function planSkadisBoard(d: Parameters<typeof planEnclosure>[0], layout: 
   const back = skadisGap(o);
   const pieceAt: Record<number, Vec3> = {};
   plan.tiles.forEach((t, i) => {
-    const b = bounds[i];
+    const [x, y] = faceUp[i].at;
     const roundPosition = o.continuous ? (v: number) => Math.round(v * 1000) / 1000 : r1;
-    pieceAt[t.id] = [roundPosition(t.x0 + b.x0), roundPosition(t.y0 + b.y0), o.standoff === 'posts' ? 0 : back];
+    pieceAt[t.id] = [roundPosition(t.x0 + x), roundPosition(t.y0 + y), o.standoff === 'posts' ? 0 : back];
   });
   const parts: EnclosurePartPlan[] = [];
   const views: EnclosurePlan['views'] = [];
@@ -334,7 +339,7 @@ export function planSkadisBoard(d: Parameters<typeof planEnclosure>[0], layout: 
     screws: screws.length + hangScrews,
     tileW: bounds.length ? r1(Math.max(...bounds.map((b) => b.w))) : 0,
     tileD: bounds.length ? r1(Math.max(...bounds.map((b) => b.d))) : 0,
-    ...(plan.hex ? { hexW: r1(plan.hex.w), hexH: r1(plan.hex.h) } : {}),
+    ...(plan.hex ? { hexW: r1(plan.hex.w), hexH: r1(plan.hex.h), ...(plan.hex.tilts ? { hexTilt: Math.max(...plan.hex.tilts) } : {}) } : {}),
     ...(magnets ? { magnets } : {}),
     ...(covered.length ? { covers: covered.length } : {}),
     boardW: hex && plan.hex ? r1(Math.max(...plan.tiles.map((t) => t.x1)) - Math.min(...plan.tiles.map((t) => t.x0))) : o.width,
@@ -351,7 +356,7 @@ export function planSkadisBoard(d: Parameters<typeof planEnclosure>[0], layout: 
       const i = byId.get(p.id);
       if (i === undefined) return null;
       const tile = specs[i];
-      const b = bounds[i];
+      const b = prints[i];
       const n = tile.mounts.filter((m) => m.screw && !m.hang).length;
       const nh = tile.mounts.filter((m) => m.hang).length;
       const hardware: EnclosureHardware[] = [];
@@ -386,6 +391,7 @@ export function planSkadisBoard(d: Parameters<typeof planEnclosure>[0], layout: 
       seat: back + T,
       box: { x0: 0, y0: 0, x1: o.width, y1: o.height, h: back + T },
       pieceTurn: [0, 180, 0],
+      ...(plan.hex?.tilts ? { pieceTurns: Object.fromEntries(pieces.map((p, i) => [p.id, faceUp[i].turn])) } : {}),
       wall: { board: wallBoard(plan, o), placed: [] },
       info: { skadis: info },
     },

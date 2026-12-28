@@ -101,8 +101,9 @@ describe('Skådis snap connectors', () => {
     expect(plan.warnings).toEqual([]);
     // Three on the upright side, two on each slanted one.
     expect(plan.joints).toHaveLength(7);
-    // The 10 mm margin's bed keeps the size it had.
-    expect(planSkadis(BIG_HEX, BED).hex!.h).toBe(160);
+    // As large with the default 10 mm margin, turned on the plate.
+    expect(plan.hex!.tilts?.some(Boolean) ?? false).toBe(false);
+    expect(planSkadis(BIG_HEX, BED).hex).toMatchObject({ h: 240, tilts: [45, 45, 45] });
     const { slotW, slotL, chamfer } = plannedSkadis(BIG_HEX);
     for (const j of plan.joints)
       for (const [x, y] of plan.hex!.usable!) {

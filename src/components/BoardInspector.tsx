@@ -33,7 +33,7 @@ export function BoardInspector({ job, tileId, onClose }: { job: PrintJob; tileId
   return <>
     <Section title={`Board piece ${tileId}`} aside={<button className="link" onClick={onClose}>Done</button>}>
       <dl className="unit-facts">
-        <dt>Size</dt><dd>{fmt(part.w)} × {fmt(part.d)} × {fmt(part.h)}</dd>
+        <dt>Size</dt><dd>{fmt(tile?.tilt ? piece.x1 - piece.x0 : part.w)} × {fmt(tile?.tilt ? piece.y1 - piece.y0 : part.d)} × {fmt(part.h)}</dd>
         <dt>Position X / Y</dt><dd>{fmt(piece.x0)} / {fmt(piece.y0)}</dd>
         {cell && <><dt>Tile coordinates</dt><dd>{cell[0]}, {cell[1]}</dd></>}
         {tile && <><dt>Insert openings</dt><dd>{tile.slots.length}</dd><dt>Mounting holes</dt><dd>{tile.mounts.filter((m) => m.screw).length}</dd></>}

@@ -134,6 +134,7 @@ function drawerScene(
   const items: SceneItem[] = job.plan.pieces.map((p) => {
     const part = job.parts[`piece:${p.id}`];
     const at = enc?.pieceAt[p.id] ?? [p.x0, p.y0, 0];
+    const turn = enc?.pieceTurns?.[p.id] ?? enc?.pieceTurn;
     return {
       id: part.key,
       ...(enc?.wall ? { pickable: true } : {}),
@@ -146,7 +147,7 @@ function drawerScene(
       h: part.h,
       color: withBins ? BASEPLATE_COLOR : pieceColor(p.id),
       // A Skådis tile is printed face down and shown face up.
-      ...(enc?.pieceTurn ? { turn: enc.pieceTurn } : {}),
+      ...(turn ? { turn } : {}),
       // Not printed (you have it): see-through, not in a filament's colour.
       ...(have ? { ghost: true } : paintOf(job, part.key)),
     };

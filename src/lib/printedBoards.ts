@@ -19,6 +19,7 @@ export type PrintMark = 'printed' | 'changed';
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
 const HANG = 'skadishang|';
 const RIM = 'skadisrim|';
+const TILE = 'skadis|';
 
 /**
  * A part the board hangs from, as it prints: built from its profile, holes along it and up, a clamp's bolt and a
@@ -68,6 +69,11 @@ export function boardPrintKey(key: string): string {
     if (key.startsWith(RIM)) {
       const k = rimKey(JSON.parse(key.slice(RIM.length)));
       if (k) return `skadisrim@|${k}`;
+    }
+    // A tile turned on the plate to fit the bed is the same tile.
+    if (key.startsWith(TILE)) {
+      const { tilt, ...tile } = JSON.parse(key.slice(TILE.length));
+      if (tilt) return `${TILE}${JSON.stringify(tile)}`;
     }
   } catch {
     // Not one of ours after all: as it is.

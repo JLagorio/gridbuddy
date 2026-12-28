@@ -197,6 +197,8 @@ export interface EnclosureScene {
   box?: { x0: number; y0: number; x1: number; y1: number; h: number };
   /** Turn for every floor piece's mesh (a Skådis tile, printed face down, shown face up). */
   pieceTurn?: [number, number, number];
+  /** The same for pieces that also print turned to fit the bed, by piece id: instead of `pieceTurn`. */
+  pieceTurns?: Record<number, [number, number, number]>;
   /** A Skådis board: its slots and the attachments on it (lib/wall). */
   wall?: { board: WallBoard; placed: WallPlacement[] };
   /** For the sidebar. */
@@ -242,6 +244,8 @@ export interface SkadisInfo {
   /** Hexagon size, mm. */
   hexW?: number;
   hexH?: number;
+  /** Hexagons that only fit the bed turned: how far, degrees. */
+  hexTilt?: number;
   /** Magnets in its magnet zones. */
   magnets?: number;
   /** Snap-on screw covers. */
