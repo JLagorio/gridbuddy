@@ -32,7 +32,7 @@ describe('hexagons turned to fit the bed', () => {
   });
 
   it('gives a 256 mm bed near-regular 200 × 240 mm hexagons at the default margin, however they join', () => {
-    for (const join of ['plates', 'snap', 'none'] as const) {
+    for (const join of ['snap', 'none'] as const) {
       const p = planSkadis(opts({ join }), BED);
       expect([p.hex!.w, p.hex!.h], join).toEqual([200, 240]);
       expect(p.hex!.h / p.hex!.w / (2 / Math.sqrt(3))).toBeCloseTo(1.04, 2);
@@ -40,7 +40,7 @@ describe('hexagons turned to fit the bed', () => {
   });
 
   it('prints inside the margin, and stands upright in its place in the view, halves and quarters too', () => {
-    for (const o of [opts({ join: 'plates' }), opts({ join: 'snap', ...squareOff({ tiles: THREE }) })]) {
+    for (const o of [opts({ join: 'none' }), opts({ join: 'snap', ...squareOff({ tiles: THREE }) })]) {
       const job = jobOf(o);
       expect(job.warnings).toEqual([]);
       const enc = job.drawers[0].enclosure!;

@@ -93,11 +93,11 @@ export function SkadisPanel({ job }: { job: PrintJob }) {
   }[o.hang];
 
   const joinHint = hex
-    ? o.join === 'none'
-      ? o.continuous ? 'Assemble the numbered pieces edge-to-edge; screw through each piece’s mounting holes.' : 'Each hexagon is screwed up on its own: line them up carefully for a part to span two.'
-      : info?.snaps
-      ? `${info.snaps} snap connectors press flush into the back on every side two hexagons share, without glue. Numbered pieces have pockets matched to their neighbors.`
-      : `${info?.plates ?? 0} joint plates on the back across the gaps between hexagons side by side hold them in line, so a part can span two. ${o.continuous ? 'Numbered pieces have pockets matched to their neighbors.' : 'Every hexagon has the pockets, so they stay one part.'}`
+    ? p.join === 'none'
+      ? !o.continuous ? 'Each hexagon is screwed up on its own: line them up carefully for a part to span two. Snap needs hexagons that touch, so picking it turns on Continuous insert grid.' : 'Assemble the numbered pieces edge-to-edge; screw through each piece’s mounting holes.'
+      : !several
+      ? 'Snap connectors press flush into the back on every side two hexagons share, without glue: add a hexagon to join.'
+      : `${info?.snaps ?? 0} snap connectors press flush into the back on every side two hexagons share, without glue. Numbered pieces have pockets matched to their neighbors.`
     : !several
       ? 'The board prints in one piece: no seams to join.'
       : o.join === 'none'
@@ -336,15 +336,15 @@ export function SkadisPanel({ job }: { job: PrintJob }) {
           <Find id="skadis-join">
             <Segmented
               label={`Join the ${what}s with`}
-              value={p.join === 'snap' || !hex || o.join === 'none' ? p.join : 'plates'}
+              value={hex && o.continuous && o.join !== 'none' ? 'snap' : p.join}
               options={[
                 ...(hex ? [] : [{ value: 'both' as const, label: 'Tabs & plates', title: 'Dovetail tabs along the seams, and plates on the back with pins' }]),
                 ...(hex ? [] : [{ value: 'tabs' as const, label: 'Tabs', title: 'Dovetail tabs along the seams' }]),
-                { value: 'plates', label: 'Plates', title: 'Plates pressed into pockets on the back, with pins' },
-                ...(!hex || o.continuous ? [{ value: 'snap' as const, label: 'Snap', title: 'Clover connectors that snap flush into the back over posts, without glue' }] : []),
+                ...(hex ? [] : [{ value: 'plates' as const, label: 'Plates', title: 'Plates pressed into pockets on the back, with pins' }]),
+                { value: 'snap', label: 'Snap', title: 'Clover connectors that snap flush into the back over posts, without glue' },
                 { value: 'none', label: 'Nothing', title: `${hex ? 'Hexagons' : 'Tiles'} each screwed up on their own` },
               ]}
-              onChange={(join) => set({ join })}
+              onChange={(join) => set({ join, ...(hex && join === 'snap' ? { continuous: true } : {}) })}
               hint={joinHint}
             />
           </Find>
@@ -650,7 +650,10 @@ function tileSizes(o: SkadisOptions, areas: { w: number; d: number }[]): number[
   const planned = plannedSkadis(o);
   const P = planned.pitch;
   if (o.shape === 'hex') {
-    const cells = hexCells(planned, areas).filter((c) => c.fits && (planned.join === 'snap' || c.off < 0.08));
+    // The near-regular ones, if any fit.
+    const fit = hexCells(planned, areas).filter((c) => c.fits);
+    const even = fit.filter((c) => c.off < 0.08);
+    const cells = even.length || planned.join !== 'snap' ? even : fit;
     return [...new Set(cells.map((c) => Math.round(c.h * 10) / 10))].slice(-4);
   }
   const reach = planned.join === 'both' || planned.join === 'tabs' ? SKADIS.tab.depth + SKADIS.tab.gap : 0;

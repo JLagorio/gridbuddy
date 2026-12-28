@@ -143,9 +143,23 @@ describe('Skådis snap connectors', () => {
   it('give way to plates where they cannot go, and leave other boards as they were', () => {
     expect(plannedSkadis(opts({ thickness: 4 })).join).toBe('plates');
     expect(plannedSkadis(opts({ thickness: 4.7 })).join).toBe('snap');
-    expect(plannedSkadis(opts({ shape: 'hex' })).join).toBe('plates');
     const old = opts({ join: 'both', width: 400, height: 300 });
     for (const s of skadisTileSpecs(planSkadis(old, BED), old)) expect(s).not.toHaveProperty('snap');
+  });
+
+  it('are the only joints hexagons have: saved ones with plates or tabs snap too, or are not joined, and it says why', () => {
+    for (const join of ['both', 'tabs', 'plates', 'snap'] as const) {
+      const job = planPrint([drawer({ ...BIG_HEX, join })], DEFAULT_SETUP, { baseplate: true, bins: true });
+      expect(Object.keys(job.parts).filter((k) => k.startsWith('snapconnector:'))).toHaveLength(7);
+      expect(Object.keys(job.parts).filter((k) => k.startsWith('jointplate:'))).toEqual([]);
+      expect(job.warnings).toEqual([]);
+    }
+    for (const [o, why] of [[{ thickness: 4 }, /too thin for snap/], [{ pattern: 'dense' }, /dense pattern/]] as [Partial<SkadisOptions>, RegExp][]) {
+      const warned = (join: SkadisOptions['join']) => planPrint([drawer(opts({ ...BIG_HEX, ...o, join }))], DEFAULT_SETUP, { baseplate: true, bins: true }).warnings.join();
+      expect(plannedSkadis(opts({ ...BIG_HEX, ...o })).join).toBe('none');
+      expect(warned('plates')).toMatch(why);
+      expect(warned('none')).toBe('');
+    }
   });
 
   it('are listed once with their number on the plate, not one by one', () => {

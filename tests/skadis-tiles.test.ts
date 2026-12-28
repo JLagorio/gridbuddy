@@ -423,41 +423,16 @@ describe('hexagon tiles', () => {
     expect(job.drawers[0].enclosure).toBeDefined();
   });
 
-  it('join side by side with plates across the gap, every hexagon with the pockets', () => {
-    const o = hex({ tiles: [...three, [1, 1]] });
-    const p = planSkadis(o, AREAS);
-    // (0, 0)–(1, 0) and (0, 1)–(1, 1): in the gap's middle, level with the centres.
-    expect(p.joints).toHaveLength(2);
-    for (const j of p.joints) {
-      expect(j.kind).toBe('plate');
-      const [l, r] = [0, 1].map((k) =>
-        p.hex!.centres.find((c) => Math.abs(c[1] - j.y) < 1e-6 && Math.abs(c[0] - j.x + ((k ? -1 : 1) * (p.hex!.w + o.hexGap)) / 2) < 1e-6),
-      );
-      expect(l && r).toBeTruthy();
+  it('are never joined across their gap, whatever they were saved with', () => {
+    for (const join of ['both', 'tabs', 'plates', 'snap', 'none'] as const) {
+      const o = hex({ tiles: [...three, [1, 1]], join });
+      expect(plannedSkadis(o).join).toBe('none');
+      expect(planSkadis(o, AREAS).joints).toEqual([]);
+      expect(skadisTileSpecs(planSkadis(o, AREAS), o).every((s) => !s.pockets.length)).toBe(true);
+      const job = plan(board({ shape: 'hex', tiles: [...three, [1, 1]], join }));
+      expect(Object.keys(job.parts).filter((k) => /^(jointplate|snapconnector):/.test(k))).toEqual([]);
+      expect(job.warnings).toEqual([]);
     }
-    const specs = skadisTileSpecs(p, o);
-    for (const s of specs) expect(s.pockets).toEqual(specs[0].pockets);
-    expect(specs[0].pockets).toHaveLength(2);
-    // The pockets clear the slots by 1.2 mm.
-    const half = 10.2;
-    const a = (o.slotL - o.slotW) / 2;
-    for (const [x, y] of specs[0].pockets)
-      for (const [sx, sy] of specs[0].slots) {
-        // From the pocket to the slot's middle line, less its half width.
-        const d = Math.hypot(Math.max(0, Math.abs(sx - x) - half), Math.max(0, Math.abs(sy - y) - a - half)) - o.slotW / 2;
-        expect(d).toBeGreaterThanOrEqual(1.2 - 1e-6);
-      }
-    const job = plan(board({ shape: 'hex', tiles: [...three, [1, 1]] }));
-    expect(Object.values(job.parts).filter((q) => q.key.startsWith('jointplate:'))).toHaveLength(2);
-    expect(job.drawers[0].enclosure!.info.skadis!.plates).toBe(2);
-    const keys = new Set(job.plan.pieces.map((q) => job.parts[`piece:${q.id}`].meshKey));
-    expect(keys.size).toBe(1);
-    expect(errors(buildMesh(w, job.meshes[[...keys][0]]))).toEqual([]);
-    // Not joined: no pockets, no plates; too small a border: not joined, and it says so.
-    expect(planSkadis(hex({ tiles: three, join: 'none' }), AREAS).joints).toEqual([]);
-    const thin = planSkadis(hex({ tiles: three, border: 6 }), AREAS);
-    expect(thin.joints).toEqual([]);
-    expect(thin.warnings.join()).toMatch(/border/);
   });
 
   it('take a wide attachment across two hexagons: it fits, no warnings', () => {

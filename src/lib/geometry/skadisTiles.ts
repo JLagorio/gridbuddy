@@ -16,7 +16,6 @@ import {
   partPolygon,
   planRect,
   planSkadis,
-  platesFit,
   roundedPolygon,
   setTilesPlanner,
   tiltToFit,
@@ -259,43 +258,6 @@ function planHexTiles(o: SkadisOptions, areas: BedArea[]): SkadisPlan {
   if (o.continuous) {
     const tilts = tiles.map((_, i) => tiltToFit(mirrored(polys?.[i] ?? c.poly), areas) ?? 0);
     if (tilts.some(Boolean)) plan.hex!.tilts = tilts;
-  }
-  // Joint plates across the gap between two side by side, in pockets at the middle of every hexagon's upright edges
-  // (so they're all one part), hold them in line: a part across the two finds its slots. They need room clear of the slots.
-  if (o.join === 'none' || o.join === 'snap') return plan;
-  const need = SKADIS.plate.size / 2 + SKADIS.plate.gap - o.hexGap / 2 + 1.2;
-  if (!platesFit(o.thickness) || (!o.continuous && o.border < need - EPS)) {
-    plan.warnings.push(
-      !o.continuous && o.border < need - EPS
-        ? `Joint plates need a ${Math.ceil(need * 10) / 10} mm border: the hexagons aren’t joined.`
-        : `A ${o.thickness} mm board is too thin for joint plates: the hexagons aren’t joined.`,
-    );
-    return plan;
-  }
-  const there = new Set(o.tiles.map(String));
-  plan.hex!.pockets = [-1, 1].map((k) => [r3(hw / 2 + (k * (hw + o.hexGap)) / 2), r3(hh / 2)] as Vec2);
-  plan.joints = o.tiles.flatMap(([q, r], i) =>
-    // Not beside a half or a quarter: only snap connectors hold those.
-    there.has(`${q + 1},${r}`) && !o.parts?.[`${q},${r}`] && !o.parts?.[`${q + 1},${r}`] ? [{ kind: 'plate' as const, x: r3(centres[i][0] + (hw + o.hexGap) / 2), y: centres[i][1], seam: 'x' as const }] : [],
-  );
-  if (o.continuous) {
-    const half = SKADIS.plate.size / 2 + SKADIS.plate.gap;
-    const a = (o.slotL - o.slotW) / 2;
-    const clear = (x: number, y: number) => plan.hex!.usable!.every(([sx, sy]) =>
-      Math.hypot(Math.max(0, Math.abs(sx - x) - half), Math.max(0, Math.abs(sy - y) - half - a)) - o.slotW / 2 >= o.chamfer + 1.2 - EPS,
-    ) && plan.mounts.every((m) => Math.hypot(Math.max(0, Math.abs(m.x - x) - half), Math.max(0, Math.abs(m.y - y) - half)) >= Math.max(SKADIS.post.r0, SKADIS.spacer.d / 2, o.screw) + 1.2);
-    const joints = plan.joints.flatMap((j) => {
-      const offset = [0, o.pitch, -o.pitch, o.pitch / 2, -o.pitch / 2, 2 * o.pitch, -2 * o.pitch]
-        .find((dy) => Math.abs(dy) + half + 1.2 <= hh / 4 + EPS && clear(j.x, j.y + dy));
-      return offset === undefined ? [] : [{ ...j, y: r3(j.y + offset) }];
-    });
-    if (joints.length < plan.joints.length) plan.warnings.push('Some joint plates have no room clear of the continuous slots and were omitted. Mount those tiles independently.');
-    plan.joints = joints;
-    plan.hex!.tilePockets = plan.tiles.map((t) => joints.flatMap((j) =>
-      j.x >= t.x0 - o.hexGap - EPS && j.x <= t.x1 + o.hexGap + EPS && j.y > t.y0 && j.y < t.y1
-        ? [[r3(j.x - t.x0), r3(j.y - t.y0)] as Vec2]
-        : [],
-    ));
   }
   return plan;
 }

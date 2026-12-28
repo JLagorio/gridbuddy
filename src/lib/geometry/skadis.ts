@@ -146,8 +146,10 @@ export const rimWidth = (o: Pick<SkadisOptions, 'border' | 'chamfer'>) => r1(o.b
  * tiles that make a whole rectangle), and what a board that isn't screwed to
  * the wall rests on: posts with no screws (cleat, door hooks; a cleat as thick
  * as the gap, 12 mm at least, hooks 8) or nothing (desk). Snap connectors
- * need tiles that touch and a board thick enough: otherwise joint plates (and
- * room between a dense pattern's slots: otherwise tabs and plates).
+ * need a board thick enough (otherwise joint plates) and room between a dense
+ * pattern's slots (otherwise tabs and plates). Hexagons join with snap
+ * connectors, whatever joints they were saved with, or not at all: when they
+ * don't touch either.
  */
 export function plannedSkadis(o: SkadisOptions): SkadisOptions {
   const rect = o.shape === 'rect';
@@ -159,7 +161,7 @@ export function plannedSkadis(o: SkadisOptions): SkadisOptions {
     pitch: o.pattern === 'dense' ? Math.max(o.pitch, Math.ceil((o.slotL + 4) * 10) / 10) : o.pitch,
     border: frame === 'led' ? Math.max(o.border, r1(ledChannel(o) + o.chamfer + 1)) : o.border,
     ...(o.shape === 'hex' && o.continuous ? { hexGap: 0 } : {}),
-    join: o.join !== 'snap' ? o.join : snapsBetween(o) ? (!snapsFit(o.thickness) || (!rect && !o.continuous) ? 'plates' : 'snap') : rect ? 'both' : 'plates',
+    join: joinAs(o),
     parts: !rect && o.continuous && o.layout === 'tiles' ? o.parts : undefined,
     frame,
     zones: rect ? o.zones : [],
@@ -167,6 +169,12 @@ export function plannedSkadis(o: SkadisOptions): SkadisOptions {
     standoff: hang === 'screws' ? o.standoff : hang === 'desk' || o.standoff === 'none' ? 'none' : 'posts',
     depth: hang === 'cleat' ? Math.max(o.depth, 12) : hang === 'door' ? Math.max(o.depth, 8) : o.depth,
   };
+}
+
+function joinAs(o: SkadisOptions): SkadisJoin {
+  const snaps = snapsBetween(o) && snapsFit(o.thickness);
+  if (o.shape === 'hex') return o.join !== 'none' && o.continuous && snaps ? 'snap' : 'none';
+  return o.join !== 'snap' || snaps ? o.join : snapsBetween(o) ? 'plates' : 'both';
 }
 
 /** How far the board's back is off the wall (planned options): its standoffs or what holds it out (a cleat, door hooks); 0 flat on a wall or on a desk. */
@@ -348,7 +356,7 @@ export interface SkadisPlan {
    * bottom-left at 0, 0) and the pockets for joint plates on its back (by centre, tile coordinates); `polys`: each
    * tile's own corners, where some are cut to a half or a quarter.
    */
-  hex?: { w: number; h: number; centres: Vec2[]; poly?: Vec2[]; pockets?: Vec2[]; cuts?: Vec2[][]; usable?: Vec2[]; tilePockets?: Vec2[][]; polys?: Vec2[][]; tilts?: number[] };
+  hex?: { w: number; h: number; centres: Vec2[]; poly?: Vec2[]; cuts?: Vec2[][]; usable?: Vec2[]; tilePockets?: Vec2[][]; polys?: Vec2[][]; tilts?: number[] };
   /**
    * Built from tiles: tile (q, r)'s place is origin + q·`q` + r·`r` (a hexagon's centre, a rectangle's
    * bottom-left corner), `at` each tile's (q, r) in tile order.
@@ -1740,7 +1748,7 @@ export function skadisTileSpecs(plan: SkadisPlan, raw: SkadisOptions): SkadisTil
         : outline,
       ...common, slots: plan.hex!.cuts?.[i] ?? slots, tabs: [], sockets: [],
       ...(plan.hex!.cuts && o.numbers ? { number: { text: String(t.id), ...hexNumberAt(plan, o, i), h: r3(Math.min(6, o.pitch / 4)) } } : {}),
-      pockets: plan.hex!.tilePockets?.[i] ?? plan.hex!.pockets ?? [],
+      pockets: plan.hex!.tilePockets?.[i] ?? [],
       mounts: plan.hex!.cuts
         ? plan.mounts.filter((m) => m.tile === t.id).map((m) => ({ x: r3(m.x - t.x0), y: r3(m.y - t.y0), screw: m.screw }))
         : local,

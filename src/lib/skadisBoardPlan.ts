@@ -89,12 +89,20 @@ export function planSkadisBoard(d: Parameters<typeof planEnclosure>[0], layout: 
   const prints = specs.map(tileFootprint);
   const faceUp = specs.map(tileFaceUp);
   const warnings = [...plan.warnings];
-  if (asked.join === 'snap' && raw.join !== 'snap')
+  if (raw.shape === 'hex') {
+    // Hexagons with gaps between them are never joined: the panel says so.
+    if (asked.join !== 'none' && raw.join === 'none' && raw.continuous && plan.tiles.length > 1)
+      warnings.push(
+        `${
+          !snapsFit(raw.thickness)
+            ? `A ${raw.thickness} mm board is too thin for snap connectors (${SKADIS.snap.t + SKADIS.snap.minFloor} mm at least)`
+            : `Snap connectors don’t fit between a dense pattern’s slots at a ${raw.pitch} mm step`
+        }: the hexagons aren’t joined, so screw each one up on its own.`,
+      );
+  } else if (asked.join === 'snap' && raw.join !== 'snap')
     warnings.push(
       !snapsBetween(raw)
         ? `Snap connectors don’t fit between a dense pattern’s slots at a ${raw.pitch} mm step: other joints are used where they fit. For even joints pick the Skådis or Square pattern.`
-        : snapsFit(raw.thickness)
-        ? 'Snap connectors need hexagons that touch (Continuous insert grid). Joint plates are used where they fit.'
         : `A ${raw.thickness} mm board is too thin for snap connectors (${SKADIS.snap.t + SKADIS.snap.minFloor} mm at least). Joint plates are used where they fit.`,
     );
   if (plan.error) warnings.push(plan.error);
@@ -313,8 +321,6 @@ export function planSkadisBoard(d: Parameters<typeof planEnclosure>[0], layout: 
       steps.push(
         o.continuous
           ? 'Assemble the numbered hexagons edge-to-edge in their mapped positions. Shared openings complete the insert grid across X and Y. Adding neighbors can change existing pieces: reprint any marked as changed.'
-          : plates.length
-          ? `Press the ${plates.length === 1 ? 'joint plate' : `${plates.length} joint plates`} into the pockets across the gaps between hexagons side by side (pins down, a drop of glue in each): they hold them in line, so a part can span two.`
           : `Hang the hexagons ${o.hexGap} mm apart and in line, as on the map: their slots are on one lattice, so a part can span two side by side.`,
       );
     if (hex && snaps.length) steps.push(snapStep);
