@@ -93,11 +93,11 @@ export function SkadisPanel({ job }: { job: PrintJob }) {
   }[o.hang];
 
   const joinHint = hex
-    ? o.join === 'none'
-      ? o.continuous ? 'Assemble the numbered pieces edge-to-edge; screw through each piece’s mounting holes.' : 'Each hexagon is screwed up on its own: line them up carefully for a part to span two.'
-      : info?.snaps
-      ? `${info.snaps} snap connectors press flush into the back on every side two hexagons share, without glue. Numbered pieces have pockets matched to their neighbors.`
-      : `${info?.plates ?? 0} joint plates on the back across the gaps between hexagons side by side hold them in line, so a part can span two. ${o.continuous ? 'Numbered pieces have pockets matched to their neighbors.' : 'Every hexagon has the pockets, so they stay one part.'}`
+    ? p.join === 'none'
+      ? !o.continuous ? 'Each hexagon is screwed up on its own: line them up carefully for a part to span two. Snap needs hexagons that touch, so picking it turns on Continuous insert grid.' : 'Put them edge to edge in any order and screw each one up on its own.'
+      : !several
+      ? 'Snap connectors press flush into the back on every side two hexagons share, without glue: add a hexagon to join.'
+      : `${info?.snaps ?? 0} snap connectors press flush into the back on every side two hexagons share, without glue. Every side has the same pockets, so any hexagon snaps to any other.`
     : !several
       ? 'The board prints in one piece: no seams to join.'
       : o.join === 'none'
@@ -183,7 +183,7 @@ export function SkadisPanel({ job }: { job: PrintJob }) {
             onChange={(shape) => set({ shape })}
             hint={
               hex
-                ? o.continuous ? 'Numbered hexagons form one insert grid; shared edges complete the slots. Screw holes sit between inserts or at exposed corners. Frames, zones and other ways to hang are for rectangles.' : `Each hexagon is a board of its own, screwed up in its ${byTiles ? 'top and bottom corners, every one the same part' : 'left and right corners'}. Frames, zones and other ways to hang are for rectangles.`
+                ? o.continuous ? 'Every hexagon is the same part: put them anywhere, swap them or add more without reprinting. Slots across an outside edge stay open until a hexagon goes there. Frames, zones and other ways to hang are for rectangles.' : `Each hexagon is a board of its own, screwed up in its ${byTiles ? 'top and bottom corners, every one the same part' : 'left and right corners'}. Frames, zones and other ways to hang are for rectangles.`
                 : rectSeamHint
             }
           />
@@ -191,7 +191,7 @@ export function SkadisPanel({ job }: { job: PrintJob }) {
             label="Continuous insert grid"
             checked={!!o.continuous}
             onChange={(continuous) => set({ continuous })}
-            hint="Keep the slot pattern aligned across shared edges. Reprint tiles marked as changed after editing the board."
+            hint={hex ? 'Slots run on evenly from one hexagon to the next.' : 'Keep the slot pattern aligned across shared edges. Reprint tiles marked as changed after editing the board.'}
           />
         </Find>
         <Find id="skadis-pattern" set={changed('pattern', 'pitch')}>
@@ -237,7 +237,7 @@ export function SkadisPanel({ job }: { job: PrintJob }) {
               }
               hint={
                 hex
-                  ? `Top corner to bottom corner${info?.hexW && info.hexH ? ` (${fmt(info.hexH)}, ${fmt(info.hexW)} across, now)` : ''}. Hexagons come in the sizes that keep every one’s slots on one lattice${p.join === 'snap' ? ', and with snap connectors those that join evenly on all six sides and cut into halves' : ''}.`
+                  ? `Top corner to bottom corner${info?.hexW && info.hexH ? ` (${fmt(info.hexH)}, ${fmt(info.hexW)} across, now)` : ''}. Hexagons come in the sizes that keep every one’s slots on one lattice${p.join === 'snap' ? ', and with snap connectors those that join evenly on all six sides and cut into halves' : ''}.${info?.hexTilt ? ` They print turned ${info.hexTilt}° on the plate, which is how this size fits your bed.` : ''}`
                   : `In whole steps of the lattice${info?.tileW ? ` (${fmt(info.tileW)} × ${fmt(info.tileD)} printed now${p.join === 'both' || p.join === 'tabs' ? ', with its tabs' : ''})` : ''}.${p.join === 'snap' ? ' With snap connectors an even number of steps, so any tile fits beside any other.' : ''}`
               }
             />
@@ -336,15 +336,15 @@ export function SkadisPanel({ job }: { job: PrintJob }) {
           <Find id="skadis-join">
             <Segmented
               label={`Join the ${what}s with`}
-              value={p.join === 'snap' || !hex || o.join === 'none' ? p.join : 'plates'}
+              value={hex && o.continuous && o.join !== 'none' ? 'snap' : p.join}
               options={[
                 ...(hex ? [] : [{ value: 'both' as const, label: 'Tabs & plates', title: 'Dovetail tabs along the seams, and plates on the back with pins' }]),
                 ...(hex ? [] : [{ value: 'tabs' as const, label: 'Tabs', title: 'Dovetail tabs along the seams' }]),
-                { value: 'plates', label: 'Plates', title: 'Plates pressed into pockets on the back, with pins' },
-                ...(!hex || o.continuous ? [{ value: 'snap' as const, label: 'Snap', title: 'Clover connectors that snap flush into the back over posts, without glue' }] : []),
+                ...(hex ? [] : [{ value: 'plates' as const, label: 'Plates', title: 'Plates pressed into pockets on the back, with pins' }]),
+                { value: 'snap', label: 'Snap', title: 'Clover connectors that snap flush into the back over posts, without glue' },
                 { value: 'none', label: 'Nothing', title: `${hex ? 'Hexagons' : 'Tiles'} each screwed up on their own` },
               ]}
-              onChange={(join) => set({ join })}
+              onChange={(join) => set({ join, ...(hex && join === 'snap' ? { continuous: true } : {}) })}
               hint={joinHint}
             />
           </Find>
@@ -650,7 +650,10 @@ function tileSizes(o: SkadisOptions, areas: { w: number; d: number }[]): number[
   const planned = plannedSkadis(o);
   const P = planned.pitch;
   if (o.shape === 'hex') {
-    const cells = hexCells(planned, areas).filter((c) => c.fits && (planned.join === 'snap' || c.off < 0.08));
+    // The near-regular ones, if any fit.
+    const fit = hexCells(planned, areas).filter((c) => c.fits);
+    const even = fit.filter((c) => c.off < 0.08);
+    const cells = even.length || planned.join !== 'snap' ? even : fit;
     return [...new Set(cells.map((c) => Math.round(c.h * 10) / 10))].slice(-4);
   }
   const reach = planned.join === 'both' || planned.join === 'tabs' ? SKADIS.tab.depth + SKADIS.tab.gap : 0;

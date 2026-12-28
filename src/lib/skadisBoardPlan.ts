@@ -31,6 +31,8 @@ import {
   snapsBetween,
   snapsFit,
   tileBounds,
+  tileFaceUp,
+  tileFootprint,
   type SkadisOptions,
   type SkadisPlan,
   type SkadisRimPart,
@@ -83,18 +85,29 @@ export function planSkadisBoard(d: Parameters<typeof planEnclosure>[0], layout: 
   const specs = skadisTileSpecs(plan, o);
   const pieces = plan.tiles.map(pieceOfTile);
   const bounds = specs.map(tileBounds);
+  // As they print, and turned face up in the drawer view.
+  const prints = specs.map(tileFootprint);
+  const faceUp = specs.map(tileFaceUp);
   const warnings = [...plan.warnings];
-  if (asked.join === 'snap' && raw.join !== 'snap')
+  if (raw.shape === 'hex') {
+    // Hexagons with gaps between them are never joined: the panel says so.
+    if (asked.join !== 'none' && raw.join === 'none' && raw.continuous && plan.tiles.length > 1)
+      warnings.push(
+        `${
+          !snapsFit(raw.thickness)
+            ? `A ${raw.thickness} mm board is too thin for snap connectors (${SKADIS.snap.t + SKADIS.snap.minFloor} mm at least)`
+            : `Snap connectors don’t fit between a dense pattern’s slots at a ${raw.pitch} mm step`
+        }: the hexagons aren’t joined, so screw each one up on its own.`,
+      );
+  } else if (asked.join === 'snap' && raw.join !== 'snap')
     warnings.push(
       !snapsBetween(raw)
         ? `Snap connectors don’t fit between a dense pattern’s slots at a ${raw.pitch} mm step: other joints are used where they fit. For even joints pick the Skådis or Square pattern.`
-        : snapsFit(raw.thickness)
-        ? 'Snap connectors need hexagons that touch (Continuous insert grid). Joint plates are used where they fit.'
         : `A ${raw.thickness} mm board is too thin for snap connectors (${SKADIS.snap.t + SKADIS.snap.minFloor} mm at least). Joint plates are used where they fit.`,
     );
   if (plan.error) warnings.push(plan.error);
   const byId = new Map(pieces.map((p, i) => [p.id, i]));
-  const sizeOfPiece = (p: PieceDef) => bounds[byId.get(p.id)!];
+  const sizeOfPiece = (p: PieceDef) => prints[byId.get(p.id)!];
   const bp: BaseplatePlan = {
     pieces,
     plates: packPieces(pieces, sizeOfPiece, setup),
@@ -107,9 +120,9 @@ export function planSkadisBoard(d: Parameters<typeof planEnclosure>[0], layout: 
   const back = skadisGap(o);
   const pieceAt: Record<number, Vec3> = {};
   plan.tiles.forEach((t, i) => {
-    const b = bounds[i];
+    const [x, y] = faceUp[i].at;
     const roundPosition = o.continuous ? (v: number) => Math.round(v * 1000) / 1000 : r1;
-    pieceAt[t.id] = [roundPosition(t.x0 + b.x0), roundPosition(t.y0 + b.y0), o.standoff === 'posts' ? 0 : back];
+    pieceAt[t.id] = [roundPosition(t.x0 + x), roundPosition(t.y0 + y), o.standoff === 'posts' ? 0 : back];
   });
   const parts: EnclosurePartPlan[] = [];
   const views: EnclosurePlan['views'] = [];
@@ -279,7 +292,7 @@ export function planSkadisBoard(d: Parameters<typeof planEnclosure>[0], layout: 
   const snapStep = `Lay the tiles face down, edge to edge, and press the ${snaps.length === 1 ? 'snap connector' : `${snaps.length} snap connectors`} into the back across the seams, flush, either way up: no glue, and they push out again from a loose edge.`;
   if (pieces.length) {
     steps.push(
-      `Skådis board: ${pieces.length} ${what}${pieces.length === 1 ? '' : 's'}, ${hex && plan.grid && !o.continuous ? 'all alike: any goes in any place on this map' : 'numbered on the back as on this map'}.`,
+      `Skådis board: ${pieces.length} ${what}${pieces.length === 1 ? '' : 's'}, ${hex && o.parts && Object.keys(o.parts).length ? 'whole ones all alike, and each kind of half: any goes in any place for its kind on this map' : hex && plan.grid ? 'all alike: any goes in any place on this map' : 'numbered on the back as on this map'}.`,
     );
     if (!hex && pieces.length > 1) {
       if (tabs) steps.push('Lay the tiles face down in order and slide the dovetail tabs into their sockets, a row at a time.');
@@ -299,7 +312,7 @@ export function planSkadisBoard(d: Parameters<typeof planEnclosure>[0], layout: 
     if (hex && o.standoff === 'posts')
       steps.push(
         o.continuous
-          ? 'Screw holes and support posts sit at exposed corners or between inserts, clear of the continuous grid.'
+          ? 'The screws go through the top and bottom posts, between the slots; the others rest on the wall.'
           : plan.grid
           ? 'The posts in the side corners rest on the wall; the screws go through the top and bottom ones.'
           : 'The posts in the top and bottom corners rest on the wall; the screws go through the left and right ones.',
@@ -307,9 +320,7 @@ export function planSkadisBoard(d: Parameters<typeof planEnclosure>[0], layout: 
     if (hex && plan.grid && pieces.length > 1)
       steps.push(
         o.continuous
-          ? 'Assemble the numbered hexagons edge-to-edge in their mapped positions. Shared openings complete the insert grid across X and Y. Adding neighbors can change existing pieces: reprint any marked as changed.'
-          : plates.length
-          ? `Press the ${plates.length === 1 ? 'joint plate' : `${plates.length} joint plates`} into the pockets across the gaps between hexagons side by side (pins down, a drop of glue in each): they hold them in line, so a part can span two.`
+          ? 'Put the hexagons edge to edge, corners up and down, in any order: slots across their sides are whole once there is a hexagon on both. Add, move or swap them any time without reprinting.'
           : `Hang the hexagons ${o.hexGap} mm apart and in line, as on the map: their slots are on one lattice, so a part can span two side by side.`,
       );
     if (hex && snaps.length) steps.push(snapStep);
@@ -334,7 +345,7 @@ export function planSkadisBoard(d: Parameters<typeof planEnclosure>[0], layout: 
     screws: screws.length + hangScrews,
     tileW: bounds.length ? r1(Math.max(...bounds.map((b) => b.w))) : 0,
     tileD: bounds.length ? r1(Math.max(...bounds.map((b) => b.d))) : 0,
-    ...(plan.hex ? { hexW: r1(plan.hex.w), hexH: r1(plan.hex.h) } : {}),
+    ...(plan.hex ? { hexW: r1(plan.hex.w), hexH: r1(plan.hex.h), ...(plan.hex.tilts ? { hexTilt: Math.max(...plan.hex.tilts) } : {}) } : {}),
     ...(magnets ? { magnets } : {}),
     ...(covered.length ? { covers: covered.length } : {}),
     boardW: hex && plan.hex ? r1(Math.max(...plan.tiles.map((t) => t.x1)) - Math.min(...plan.tiles.map((t) => t.x0))) : o.width,
@@ -351,7 +362,7 @@ export function planSkadisBoard(d: Parameters<typeof planEnclosure>[0], layout: 
       const i = byId.get(p.id);
       if (i === undefined) return null;
       const tile = specs[i];
-      const b = bounds[i];
+      const b = prints[i];
       const n = tile.mounts.filter((m) => m.screw && !m.hang).length;
       const nh = tile.mounts.filter((m) => m.hang).length;
       const hardware: EnclosureHardware[] = [];
@@ -386,6 +397,7 @@ export function planSkadisBoard(d: Parameters<typeof planEnclosure>[0], layout: 
       seat: back + T,
       box: { x0: 0, y0: 0, x1: o.width, y1: o.height, h: back + T },
       pieceTurn: [0, 180, 0],
+      ...(plan.hex?.tilts ? { pieceTurns: Object.fromEntries(pieces.map((p, i) => [p.id, faceUp[i].turn])) } : {}),
       wall: { board: wallBoard(plan, o), placed: [] },
       info: { skadis: info },
     },

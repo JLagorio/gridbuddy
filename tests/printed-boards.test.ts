@@ -163,12 +163,12 @@ describe('the tiles', () => {
     }
   });
 
-  it('adding a continuous hexagon marks the neighbour with newly opened seam slots for reprinting', () => {
-    const original = tiles([[0, 0]], { shape: 'hex', continuous: true, tileSize: 160 });
-    const rec = printed(original);
-    const again = reprint(rec, tiles([[0, 0], [1, 0]], { shape: 'hex', continuous: true, tileSize: 160 }));
-    expect(again).toContain('piece:1');
-    expect(again).toContain('piece:2');
+  it('continuous hexagons are all one part too: add, move or swap them and only a new one prints', () => {
+    const shape = { shape: 'hex', continuous: true, tileSize: 160 } as const;
+    const rec = printed(tiles([[0, 0], [1, 0]], shape));
+    const again = reprint(rec, tiles([[0, 0], [1, 0], [0, 1]], shape));
+    expect(again.filter((k) => k.startsWith('piece:'))).toHaveLength(1);
+    expect(reprint(rec, tiles([[3, 0], [0, 1]], shape)).filter((k) => k.startsWith('piece:'))).toEqual([]);
   });
 
   it('a rectangle added prints it and the tiles it joins: their edge takes its joint', () => {

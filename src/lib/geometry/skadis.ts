@@ -146,8 +146,10 @@ export const rimWidth = (o: Pick<SkadisOptions, 'border' | 'chamfer'>) => r1(o.b
  * tiles that make a whole rectangle), and what a board that isn't screwed to
  * the wall rests on: posts with no screws (cleat, door hooks; a cleat as thick
  * as the gap, 12 mm at least, hooks 8) or nothing (desk). Snap connectors
- * need tiles that touch and a board thick enough: otherwise joint plates (and
- * room between a dense pattern's slots: otherwise tabs and plates).
+ * need a board thick enough (otherwise joint plates) and room between a dense
+ * pattern's slots (otherwise tabs and plates). Hexagons join with snap
+ * connectors, whatever joints they were saved with, or not at all: when they
+ * don't touch either.
  */
 export function plannedSkadis(o: SkadisOptions): SkadisOptions {
   const rect = o.shape === 'rect';
@@ -159,7 +161,7 @@ export function plannedSkadis(o: SkadisOptions): SkadisOptions {
     pitch: o.pattern === 'dense' ? Math.max(o.pitch, Math.ceil((o.slotL + 4) * 10) / 10) : o.pitch,
     border: frame === 'led' ? Math.max(o.border, r1(ledChannel(o) + o.chamfer + 1)) : o.border,
     ...(o.shape === 'hex' && o.continuous ? { hexGap: 0 } : {}),
-    join: o.join !== 'snap' ? o.join : snapsBetween(o) ? (!snapsFit(o.thickness) || (!rect && !o.continuous) ? 'plates' : 'snap') : rect ? 'both' : 'plates',
+    join: joinAs(o),
     parts: !rect && o.continuous && o.layout === 'tiles' ? o.parts : undefined,
     frame,
     zones: rect ? o.zones : [],
@@ -167,6 +169,12 @@ export function plannedSkadis(o: SkadisOptions): SkadisOptions {
     standoff: hang === 'screws' ? o.standoff : hang === 'desk' || o.standoff === 'none' ? 'none' : 'posts',
     depth: hang === 'cleat' ? Math.max(o.depth, 12) : hang === 'door' ? Math.max(o.depth, 8) : o.depth,
   };
+}
+
+function joinAs(o: SkadisOptions): SkadisJoin {
+  const snaps = snapsBetween(o) && snapsFit(o.thickness);
+  if (o.shape === 'hex') return o.join !== 'none' && o.continuous && snaps ? 'snap' : 'none';
+  return o.join !== 'snap' || snaps ? o.join : snapsBetween(o) ? 'plates' : 'both';
 }
 
 /** How far the board's back is off the wall (planned options): its standoffs or what holds it out (a cleat, door hooks); 0 flat on a wall or on a desk. */
@@ -348,7 +356,7 @@ export interface SkadisPlan {
    * bottom-left at 0, 0) and the pockets for joint plates on its back (by centre, tile coordinates); `polys`: each
    * tile's own corners, where some are cut to a half or a quarter.
    */
-  hex?: { w: number; h: number; centres: Vec2[]; poly?: Vec2[]; pockets?: Vec2[]; cuts?: Vec2[][]; usable?: Vec2[]; tilePockets?: Vec2[][]; polys?: Vec2[][] };
+  hex?: { w: number; h: number; centres: Vec2[]; poly?: Vec2[]; cuts?: Vec2[][]; usable?: Vec2[]; tilePockets?: Vec2[][]; tileMounts?: { x: number; y: number; screw: boolean }[][]; open?: Vec2[]; polys?: Vec2[][]; tilts?: number[] };
   /**
    * Built from tiles: tile (q, r)'s place is origin + q·`q` + r·`r` (a hexagon's centre, a rectangle's
    * bottom-left corner), `at` each tile's (q, r) in tile order.
@@ -496,6 +504,32 @@ export function maxHexWidth(areas: BedArea[]): number {
 }
 
 export const fitsArea = (w: number, d: number, areas: BedArea[]) => areas.some((a) => (w <= a.w + EPS && d <= a.d + EPS) || (d <= a.w + EPS && w <= a.d + EPS));
+
+/**
+ * The turn, in whole degrees, that a polygon prints at: 0 when it fits a bed
+ * area straight, else the one that leaves the most room round it; null when
+ * none fits.
+ */
+export function tiltToFit(pts: Vec2[], areas: BedArea[]): number | null {
+  let best: number | null = null;
+  let room = -EPS;
+  for (let deg = 0; deg < 90; deg++) {
+    const b = turnedBox(pts, deg);
+    const left = Math.max(...areas.flatMap((a) => [Math.min(a.w - b.w, a.d - b.d), Math.min(a.w - b.d, a.d - b.w)]));
+    if (!deg && left >= -EPS) return 0;
+    if (left > room + EPS) [best, room] = [deg, left];
+  }
+  return best;
+}
+
+/** The box round points turned `deg` counterclockwise about the origin. */
+function turnedBox(pts: Vec2[], deg: number): { x0: number; y0: number; w: number; d: number } {
+  const [c, s] = [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)];
+  const xs = pts.map(([x, y]) => x * c - y * s);
+  const ys = pts.map(([x, y]) => x * s + y * c);
+  const [x0, y0] = [Math.min(...xs), Math.min(...ys)];
+  return { x0, y0, w: Math.max(...xs) - x0, d: Math.max(...ys) - y0 };
+}
 
 /**
  * Planning a board built from tiles (skadisTiles.ts: the tiles' size, where
@@ -1198,7 +1232,7 @@ export function hexPlan(
     warnings: [],
   };
   if (polys) plan.hex!.polys = polys;
-  if (o.continuous && grid && poly) continuousHexSlots(plan, o, local);
+  if (o.continuous && grid && poly) continuousHexSlots(plan, o);
   return plan;
 }
 
@@ -1218,61 +1252,6 @@ export function partPolygon(poly: Vec2[], mid: Vec2, part?: HexPart): Vec2[] {
     const [a, b] = [apart[(k + apart.length - 1) % apart.length], apart[(k + 1) % apart.length]];
     return Math.abs((p[0] - a[0]) * (b[1] - p[1]) - (p[1] - a[1]) * (b[0] - p[0])) > 0.01;
   });
-}
-
-/** An edge of a tile on the board (its own coordinates): where it starts, its inward normal, and the stretch of it with no tile beyond (null: none). */
-interface HexEdge {
-  x: number;
-  y: number;
-  nx: number;
-  ny: number;
-  open: [Vec2, Vec2] | null;
-  /** No tile beyond any of it. */
-  outer: boolean;
-}
-
-/** Every tile's edges: which are the board's outside, and which it shares with a neighbour (a half can cover part of a whole one's). */
-function hexEdges(plan: SkadisPlan, o: SkadisOptions): HexEdge[][] {
-  const hex = plan.hex!;
-  const at = plan.grid!.at;
-  const index = new Map(at.map((c, i) => [String(c), i]));
-  const partOf = (i: number) => o.parts?.[String(at[i])];
-  return plan.tiles.map((t, ti) => {
-    const poly = hex.polys?.[ti] ?? hex.poly!;
-    return poly.map((a, n) => {
-      const b = poly[(n + 1) % poly.length];
-      const [ex, ey] = [b[0] - a[0], b[1] - a[1]];
-      const len = Math.hypot(ex, ey);
-      const edge = { x: a[0], y: a[1], nx: -ey / len, ny: ex / len };
-      const [mx, my] = [t.x0 + (a[0] + b[0]) / 2, t.y0 + (a[1] + b[1]) / 2];
-      // Which edge of the hexagon it is: on its line, not the cut's.
-      const [cx, cy] = hex.centres[ti];
-      const k = hex.poly!.findIndex((p, q) => {
-        const r = hex.poly![(q + 1) % 6];
-        const [px, py] = [cx - hex.w / 2 + p[0], cy - hex.h / 2 + p[1]];
-        const [dx, dy] = [r[0] - p[0], r[1] - p[1]];
-        return Math.abs(dx * (my - py) - dy * (mx - px)) / Math.hypot(dx, dy) < 0.05 && Math.abs((ex * dy - ey * dx) / len) < 0.05;
-      });
-      const all = { ...edge, open: [a, b] as [Vec2, Vec2], outer: true };
-      const other = k < 0 ? undefined : index.get(String([at[ti][0] + HEX_NEIGHBOURS[k][0], at[ti][1] + HEX_NEIGHBOURS[k][1]]));
-      if (other === undefined || !partHasEdge(partOf(other), (k + 3) % 6)) return all;
-      // An upright edge can be shared by half: past the middle of a neighbour cut across.
-      const [, up] = k === 1 || k === 4 ? partSides(partOf(other)) : [0, 0];
-      if (!up) return { ...edge, open: null, outer: false };
-      const mid = hex.centres[other][1] - t.y0;
-      const [lo, hi] = a[1] < b[1] ? [a, b] : [b, a];
-      const open: [Vec2, Vec2] = up > 0 ? [lo, [lo[0], Math.min(hi[1], mid)]] : [[lo[0], Math.max(lo[1], mid)], hi];
-      if (open[1][1] - open[0][1] < 0.01) return { ...edge, open: null, outer: false };
-      return { ...edge, open, outer: open[1][1] - open[0][1] > len - 0.01 };
-    });
-  });
-}
-
-/** Distance from a point to a stretch of line. */
-function toSegment(x: number, y: number, [a, b]: [Vec2, Vec2]): number {
-  const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
-  const u = Math.min(1, Math.max(0, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1)));
-  return Math.hypot(x - a[0] - u * dx, y - a[1] - u * dy);
 }
 
 /**
@@ -1363,138 +1342,177 @@ export function hexSnapSites(o: SkadisOptions, poly: Vec2[]): Vec2[][] {
   });
 }
 
-/** Snap connectors on every side two hexagons share. */
-function planHexSnaps(plan: SkadisPlan, o: SkadisOptions): void {
-  const hex = plan.hex!;
-  const at = plan.grid!.at;
-  const index = new Map(at.map((c, i) => [String(c), i]));
-  const sites = hexSnapSites(o, hex.poly!);
-  const room = SKADIS.plate.size / 2 + SKADIS.plate.gap + 1;
-  const pockets: Vec2[][] = plan.tiles.map(() => []);
-  let bare = false;
-  // On the part of a tile that's there, clear of its cut.
-  const within = (i: number, x: number, y: number) => partSides(o.parts?.[String(at[i])]).every((s, k) => !s || s * ([x, y][k] - hex.centres[i][k]) >= room);
-  at.forEach(([q, r], i) => {
-    for (const k of [0, 1, 2]) {
-      const n = index.get(String([q + HEX_NEIGHBOURS[k][0], r + HEX_NEIGHBOURS[k][1]]));
-      if (n === undefined || !partHasEdge(o.parts?.[String(at[i])], k) || !partHasEdge(o.parts?.[String(at[n])], k + 3)) continue;
-      if (!sites[k].length) bare = true;
-      for (const [sx, sy] of sites[k]) {
-        const [x, y] = [r3(hex.centres[i][0] + sx), r3(hex.centres[i][1] + sy)];
-        if (!within(i, x, y) || !within(n, x, y)) continue;
-        plan.joints.push({ kind: 'plate', x, y, seam: k === 1 ? 'x' : 'y' });
-        for (const t of [i, n]) pockets[t].push([r3(x - plan.tiles[t].x0), r3(y - plan.tiles[t].y0)]);
-      }
-    }
-  });
-  hex.tilePockets = pockets;
-  if (bare) plan.warnings.push('At this step and size some sides of the hexagons have no room for a snap connector clear of the slots: pick another size, or the standard 20 mm step.');
+/** A continuous hexagon (or a half or quarter) as it is wherever it goes, from the whole one's middle. */
+interface HexTemplate {
+  /** Every slot it has a piece of, by lattice step; those across its sides go on in whatever is beside it. */
+  slots: SkadisCell[];
+  /** Snap connector pockets, on each of its sides. */
+  pockets: Vec2[];
+  mounts: { x: number; y: number; screw: boolean }[];
 }
 
 /**
- * Slots are cut from one board lattice, including complementary openings at internal seams.
- * Only exposed edges keep a border. Mounts at shared corners are omitted so they cannot plug
- * a slot restored across that seam. The saved global list is also what attachments can use.
+ * A hexagon's slots, snap connector pockets and mounts, the same whatever is
+ * beside it: any goes in any place, and can be swapped with any other. All six
+ * sides (not a half's cut one, which keeps a border) carry their share of the
+ * slots across them and a pocket at every site. Mounts are between the slots,
+ * and as the slots and pockets are, the same turned upside down.
  */
-function continuousHexSlots(plan: SkadisPlan, o: SkadisOptions, localMounts: ReturnType<typeof hexLocalMounts>) {
-  const hex = plan.hex!;
-  const grid = plan.grid!;
-  if (o.join === 'snap') planHexSnaps(plan, o);
-  const edges = hexEdges(plan, o);
-  const partOf = (ti: number) => o.parts?.[String(grid.at[ti])];
-  // Mounts keep clear of the snap connectors' pockets, which never move.
-  const offPockets = (ti: number, x: number, y: number) =>
-    (hex.tilePockets?.[ti] ?? []).every(([px, py]) => Math.hypot(Math.max(0, Math.abs(px - x) - SKADIS.snap.size / 2), Math.max(0, Math.abs(py - y) - SKADIS.snap.size / 2)) >= mountRadius(o) + 1);
-  // hexLocalMounts returns corners 0,3 only when posts/spacers are off.
-  const corners = o.standoff === 'posts' || o.standoff === 'spacers' ? [0, 1, 2, 3, 4, 5] : [0, 3];
-  plan.mounts = plan.tiles.flatMap((t, ti) => partOf(ti) ? [] : localMounts.flatMap((m, k) => {
-    const corner = corners[k];
-    return edges[ti][corner].outer && edges[ti][(corner + 5) % 6].outer && offPockets(ti, m.x, m.y)
-      ? [{ x: r3(t.x0 + m.x), y: r3(t.y0 + m.y), screw: m.screw, tile: t.id }]
-      : [];
-  }));
-  const radius = o.slotW / 2;
-  const halfLine = (o.slotL - o.slotW) / 2;
-  const mountClearance = mountRadius(o) + 1.5;
-  const cuts: Vec2[][] = plan.tiles.map(() => []);
-  const usable: Vec2[] = [];
-  const [ox, oy] = grid.origin;
+function hexTemplate(o: SkadisOptions, whole: Vec2[], sites: Vec2[][], part?: HexPart): HexTemplate {
+  const P = o.pitch;
   const par = hexPar(o);
-  // Enumerate near occupied cells, so a few tiles far apart cost no more than adjacent ones.
-  const candidates = new Map<string, { i: number; j: number; tiles: number[] }>();
-  plan.tiles.forEach((t, ti) => {
-    const i0 = Math.floor((t.x0 - radius - o.chamfer - ox) / o.pitch);
-    const i1 = Math.ceil((t.x1 + radius + o.chamfer - ox) / o.pitch);
-    const j0 = Math.floor((t.y0 - o.slotL / 2 - o.chamfer - oy) / o.pitch);
-    const j1 = Math.ceil((t.y1 + o.slotL / 2 + o.chamfer - oy) / o.pitch);
-    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+  const radius = o.slotW / 2;
+  const line = (o.slotL - o.slotW) / 2;
+  const sides = partSides(part);
+  const poly = partPolygon(whole, [0, 0], part);
+  const edges = poly.map((a, k) => {
+    const b = poly[(k + 1) % poly.length];
+    const [nx, ny] = norm([a[1] - b[1], b[0] - a[0]]);
+    return { x: a[0], y: a[1], nx, ny, cut: ([0, 1] as const).some((axis) => sides[axis] && Math.abs(a[axis]) < 0.01 && Math.abs(b[axis]) < 0.01) };
+  });
+  const [w, h] = ([0, 1] as const).map((k) => Math.max(...whole.map((p) => p[k])));
+  const steps = (v: number) => Math.ceil((v + o.slotL) / P);
+  const slots: SkadisCell[] = [];
+  for (let i = -steps(w); i <= steps(w); i++)
+    for (let j = -steps(h); j <= steps(h); j++) {
       if (!patternSlot(o.pattern, i + par, j + par)) continue;
-      const key = `${i},${j}`;
-      const c = candidates.get(key);
-      if (c) c.tiles.push(ti);
-      else candidates.set(key, { i, j, tiles: [ti] });
+      // From each edge to the slot's nearer end, and to its farther one.
+      const near = edges.map((e) => (i * P - e.x) * e.nx + (j * P - e.y) * e.ny - line * Math.abs(e.ny));
+      if (near.some((d, k) => d + 2 * line * Math.abs(edges[k].ny) < -radius - o.chamfer - EPS)) continue;
+      if (near.some((d, k) => edges[k].cut && d < o.border + radius - EPS)) continue;
+      slots.push([i, j]);
     }
+  const room = SKADIS.plate.size / 2 + SKADIS.plate.gap + 1;
+  const pockets = o.join !== 'snap' ? [] : [0, 1, 2, 3, 4, 5].flatMap((k) => {
+    if (!partHasEdge(part, k)) return [];
+    // The far three sides' are the near ones' a tile over.
+    const [a, b] = [whole[k % 3], whole[(k % 3) + 1]];
+    const over: Vec2 = k < 3 ? [0, 0] : [-(a[0] + b[0]), -(a[1] + b[1])];
+    return sites[k % 3].map(([x, y]): Vec2 => [r3(x + over[0]), r3(y + over[1])]).filter((p) => sides.every((side, axis) => !side || side * p[axis] >= room));
   });
-  for (const { i, j, tiles } of candidates.values()) {
-      const [x, y] = [r3(ox + i * o.pitch), r3(oy + j * o.pitch)];
-      const touched: { ti: number; x: number; y: number }[] = [];
-      let exposed = false;
-      for (const ti of tiles) {
-        const t = plan.tiles[ti];
-        const [lx, ly] = [x - t.x0, y - t.y0];
-        const [tw, th] = hex.polys ? [t.x1 - t.x0, t.y1 - t.y0] : [hex.w, hex.h];
-        if (lx < -radius - o.chamfer || lx > tw + radius + o.chamfer || ly < -o.slotL / 2 - o.chamfer || ly > th + o.slotL / 2 + o.chamfer) continue;
-        const distances = edges[ti].map((e) => (lx - e.x) * e.nx + (ly - e.y) * e.ny - halfLine * Math.abs(e.ny));
-        if (distances.some((d, k) => d + 2 * halfLine * Math.abs(edges[ti][k].ny) < -radius - o.chamfer - EPS)) continue;
-        touched.push({ ti, x: r3(lx), y: r3(ly) });
-        // An edge shared in part: only the stretch with no tile beyond it needs the border.
-        const near = (e: HexEdge) => !e.outer && !!e.open && [-1, -0.5, 0, 0.5, 1].some((u) => toSegment(lx, ly + u * halfLine, e.open!) < o.border + radius - EPS);
-        if (distances.some((d, k) => (edges[ti][k].outer && d < o.border + radius - EPS) || near(edges[ti][k]))) exposed = true;
-      }
-      if (!touched.length || exposed) continue;
-      if (plan.mounts.some((m) => Math.hypot(m.x - x, Math.max(0, Math.abs(m.y - y) - halfLine)) - radius < mountClearance)) continue;
-      usable.push([x, y]);
-      for (const t of touched) cuts[t.ti].push([t.x, t.y]);
+
+  const rad = mountRadius(o);
+  const clear = (x: number, y: number) =>
+    edges.every((e) => (x - e.x) * e.nx + (y - e.y) * e.ny >= rad + 2.5) &&
+    pockets.every(([px, py]) => Math.hypot(Math.max(0, Math.abs(px - x) - SKADIS.snap.size / 2), Math.max(0, Math.abs(py - y) - SKADIS.snap.size / 2)) >= rad + 1) &&
+    slots.every(([i, j]) => Math.hypot(i * P - x, Math.max(0, Math.abs(j * P - y) - line)) - radius >= rad + 1.502);
+  // In line with the slots where there's room, else halfway between.
+  const places: { x: number; y: number; half: boolean }[] = [];
+  for (let i = -2 * steps(w); i <= 2 * steps(w); i++)
+    for (let j = -2 * steps(h); j <= 2 * steps(h); j++) {
+      const [x, y] = [r3((i * P) / 2), r3((j * P) / 2)];
+      if (clear(x, y)) places.push({ x, y, half: !!(i & 1 || j & 1) });
+    }
+  const mounts: HexTemplate['mounts'] = [];
+  const apart = 2 * rad + 3;
+  const free = (x: number, y: number) => mounts.every((m) => Math.hypot(m.x - x, m.y - y) >= apart);
+  const nearest = ([tx, ty]: Vec2, ok: (x: number, y: number) => boolean) => {
+    const cost = (p: (typeof places)[number]) => Math.hypot(p.x - tx, p.y - ty) + (p.half ? P : 0);
+    return places.filter((p) => ok(p.x, p.y)).reduce<(typeof places)[number] | null>((a, b) => (a && cost(a) <= cost(b) ? a : b), null);
+  };
+  if (part) {
+    // Side by side, or one above the other in a tall half; a quarter has room for one.
+    const box = ([0, 1] as const).map((k) => [Math.min(...poly.map((p) => p[k])), Math.max(...poly.map((p) => p[k]))]);
+    const at = (k: 0 | 1, f: number) => box[k][0] + (box[k][1] - box[k][0]) * f;
+    const targets: Vec2[] = sides[0] && sides[1] ? [[at(0, 0.5), at(1, 0.5)]] : [1 / 4, 3 / 4].map((f): Vec2 => (sides[0] ? [at(0, 0.5), at(1, f)] : [at(0, f), at(1, 0.5)]));
+    for (const t of targets) {
+      const p = nearest(t, free);
+      if (p) mounts.push({ x: p.x, y: p.y, screw: true });
+    }
+    return { slots, pockets, mounts };
   }
-  hex.cuts = cuts;
-  hex.usable = usable;
-  plan.slots = usable.length;
-  let short = false;
-  // A fully surrounded tile has no exposed corner for a screw. Put replacement mounts
-  // in the solid spaces between slots, without removing any slot from the lattice.
-  plan.tiles.forEach((t, ti) => {
-    const on = plan.mounts.filter((m) => m.tile === t.id);
-    let screws = on.filter((m) => m.screw).length;
-    // A quarter has room for one.
-    const [sideX, sideY] = partSides(partOf(ti));
-    const enough = sideX && sideY ? 1 : 2;
-    const [tw, th] = [t.x1 - t.x0, t.y1 - t.y0];
-    if (screws >= enough) return;
-    const candidates: Vec2[] = [];
-    for (let i = Math.ceil((t.x0 - ox) * 2 / o.pitch); ox + i * o.pitch / 2 <= t.x1; i++) {
-      for (let j = Math.ceil((t.y0 - oy) * 2 / o.pitch); oy + j * o.pitch / 2 <= t.y1; j++) {
-        const [x, y] = [r3(ox + i * o.pitch / 2 - t.x0), r3(oy + j * o.pitch / 2 - t.y0)];
-        if (!offPockets(ti, x, y)) continue;
-        if (edges[ti].some((e) => (x - e.x) * e.nx + (y - e.y) * e.ny < mountRadius(o) + 2.5)) continue;
-        if (cuts[ti].some(([sx, sy]) => Math.hypot(sx - x, Math.max(0, Math.abs(sy - y) - halfLine)) - radius < mountClearance + 0.002)) continue;
-        candidates.push([x, y]);
+  // Toward each corner and the one across from it: screws top and bottom, posts (or spacers, screwed) at the sides.
+  for (const k of o.standoff === 'posts' || o.standoff === 'spacers' ? [0, 1, 2] : [0]) {
+    const p = nearest(whole[k], (x, y) => free(x, y) && free(-x, -y) && 2 * Math.hypot(x, y) >= apart);
+    if (!p) continue;
+    const screw = k === 0 || o.standoff === 'spacers';
+    mounts.push({ x: p.x, y: p.y, screw }, { x: r3(-p.x), y: r3(-p.y), screw });
+  }
+  return { slots, pockets, mounts };
+}
+
+/**
+ * A continuous board from its hexagons, each kind (whole, a half, a quarter) one part (hexTemplate). An attachment can
+ * use the slots that are whole on the board: not those a side with nothing beyond it leaves open.
+ */
+function continuousHexSlots(plan: SkadisPlan, o: SkadisOptions) {
+  const hex = plan.hex!;
+  const { at, origin, q, r } = plan.grid!;
+  const P = o.pitch;
+  const poly = hex.poly!.map(([x, y]): Vec2 => [x - hex.w / 2, y - hex.h / 2]);
+  const sites = o.join === 'snap' ? hexSnapSites(o, hex.poly!) : [[], [], []];
+  const partOf = (ti: number) => o.parts?.[String(at[ti])];
+  const kinds = new Map<HexPart | undefined, HexTemplate & { middle: Vec2; poly: Vec2[] }>();
+  const kind = plan.tiles.map((_, ti) => {
+    const part = partOf(ti);
+    let k = kinds.get(part);
+    if (!k) {
+      const own = partPolygon(poly, [0, 0], part);
+      // The whole hexagon's middle, from the tile's corner.
+      const middle = ([0, 1] as const).map((n) => r3(-Math.min(...own.map((p) => p[n])))) as Vec2;
+      kinds.set(part, (k = { ...hexTemplate(o, poly, sites, part), middle, poly: own }));
+    }
+    return k;
+  });
+  const shift = (k: (typeof kind)[number], [x, y]: Vec2): Vec2 => [r3(k.middle[0] + x), r3(k.middle[1] + y)];
+  hex.cuts = kind.map((k) => k.slots.map(([i, j]) => shift(k, [i * P, j * P])));
+  hex.tilePockets = kind.map((k) => k.pockets.map((p) => shift(k, p)));
+  hex.tileMounts = kind.map((k) => k.mounts.map((m) => { const [x, y] = shift(k, [m.x, m.y]); return { x, y, screw: m.screw }; }));
+  plan.mounts = plan.tiles.flatMap((t, ti) => hex.tileMounts![ti].map((m) => ({ x: r3(t.x0 + m.x), y: r3(t.y0 + m.y), screw: m.screw, tile: t.id })));
+
+  // A connector wherever two tiles' pockets meet.
+  const index = new Map(at.map((c, i) => [String(c), i]));
+  const middles = at.map(([a, b]): Vec2 => [origin[0] + a * q[0] + b * r[0], origin[1] + a * q[1] + b * r[1]]);
+  at.forEach(([a, b], i) => {
+    for (const k of [0, 1, 2]) {
+      const n = index.get(String([a + HEX_NEIGHBOURS[k][0], b + HEX_NEIGHBOURS[k][1]]));
+      if (n === undefined || !partHasEdge(partOf(i), k) || !partHasEdge(partOf(n), k + 3)) continue;
+      for (const [x, y] of sites[k]) {
+        const [wx, wy] = [middles[i][0] + x, middles[i][1] + y];
+        const has = (t: number) => kind[t].pockets.some(([px, py]) => Math.hypot(middles[t][0] + px - wx, middles[t][1] + py - wy) < 0.02);
+        if (has(i) && has(n)) plan.joints.push({ kind: 'plate', x: r3(wx), y: r3(wy), seam: k === 1 ? 'x' : 'y' });
       }
     }
-    while (screws < enough) {
-      // Side by side, or one above the other in a tall half.
-      const f = enough === 1 ? 0.5 : screws === 0 ? 1 / 4 : 3 / 4;
-      const [tx, ty] = sideX && !sideY ? [tw / 2, th * f] : [tw * f, th / 2];
-      const available = candidates.filter(([x, y]) => on.every((m) => Math.hypot(t.x0 + x - m.x, t.y0 + y - m.y) >= 2 * mountRadius(o) + 3));
-      available.sort((a, b) => (a[0] - tx) ** 2 + (a[1] - ty) ** 2 - (b[0] - tx) ** 2 - (b[1] - ty) ** 2);
-      const at = available[0];
-      if (!at) { short = true; break; }
-      const mount = { x: r3(t.x0 + at[0]), y: r3(t.y0 + at[1]), screw: true, tile: t.id };
-      on.push(mount);
-      plan.mounts.push(mount);
-      screws++;
+  });
+  if (at.length > 1 && o.join === 'snap' && sites.some((k) => !k.length))
+    plan.warnings.push('At this step and size some sides of the hexagons have no room for a snap connector clear of the slots: pick another size, or the standard 20 mm step.');
+
+  // Each lattice point's tiles, by step from tile (0, 0)'s middle.
+  const slots = new Map<string, { i: number; j: number; tiles: number[] }>();
+  middles.forEach(([mx, my], ti) => {
+    const [di, dj] = [Math.round((mx - origin[0]) / P), Math.round((my - origin[1]) / P)];
+    for (const [i, j] of kind[ti].slots) {
+      const key = `${i + di},${j + dj}`;
+      const slot = slots.get(key);
+      if (slot) slot.tiles.push(ti);
+      else slots.set(key, { i: i + di, j: j + dj, tiles: [ti] });
     }
   });
-  if (short) plan.warnings.push('Some hexagons have no room for two screw mounts clear of the slots: use a larger tile or a wider pitch.');
+  // Whole: plastic all round it, 3 mm at least past its chamfer.
+  const line = (o.slotL - o.slotW) / 2;
+  const reach = o.slotW / 2 + o.chamfer + 3;
+  const round = Array.from({ length: 16 }, (_, n) => (n * Math.PI) / 8 + Math.PI / 16).map((a): Vec2 => [reach * Math.cos(a), reach * Math.sin(a) + Math.sign(Math.sin(a)) * line]);
+  const covers = (ti: number, x: number, y: number) =>
+    kind[ti].poly.every((a, k, all) => {
+      const b = all[(k + 1) % all.length];
+      return (b[0] - a[0]) * (y - middles[ti][1] - a[1]) - (b[1] - a[1]) * (x - middles[ti][0] - a[0]) >= -0.05 * Math.hypot(b[0] - a[0], b[1] - a[1]);
+    });
+  const usable: Vec2[] = [];
+  const open: Vec2[] = [];
+  const near = Math.hypot(hex.w, hex.h);
+  for (const { i, j, tiles } of slots.values()) {
+    const [x, y] = [r3(origin[0] + i * P), r3(origin[1] + j * P)];
+    // Every tile it's on has it: a half's border can close it.
+    const on = middles.flatMap(([mx, my], ti) => (Math.abs(mx - x) < near && Math.abs(my - y) < near ? [ti] : []));
+    const touches = (ti: number) => [-1, -0.5, 0, 0.5, 1].some((u) => [-0.9, 0, 0.9].some((v) => covers(ti, x + (v * o.slotW) / 2, y + u * line)));
+    const whole = round.every(([dx, dy]) => on.some((ti) => covers(ti, x + dx, y + dy))) && on.every((ti) => tiles.includes(ti) || !touches(ti));
+    (whole ? usable : open).push([x, y]);
+  }
+  hex.usable = usable;
+  hex.open = open;
+  plan.slots = usable.length;
+  if (kind.some((k, ti) => k.mounts.filter((m) => m.screw).length < (partSides(partOf(ti)).every(Boolean) ? 1 : 2)))
+    plan.warnings.push('Some hexagons have no room for two screw mounts clear of the slots: use a larger tile or a wider pitch.');
 }
 
 /** Where a hexagon's centre is on the lattice, built from tiles: off the slots on a square grid (so the upright edges between them are too). */
@@ -1640,6 +1658,8 @@ export interface SkadisTileSpec {
   text?: { text: string; x: number; y: number; w: number; h: number; inlay?: true }[];
   /** Magnet pockets from the back, by centre. */
   magnets?: Vec2[];
+  /** Turned this far counterclockwise on the plate, degrees, to fit the bed (a large hexagon). */
+  tilt?: number;
 }
 
 /** The frame strips' pins: hole depth in the front (leaving 0.8 mm under an LED channel), and pin length. */
@@ -1649,33 +1669,6 @@ export function rimPins(o: Pick<SkadisOptions, 'thickness' | 'frame'>): { depth:
 }
 /** How deep the LED channel goes into the back. */
 export const ledDepth = (o: Pick<SkadisOptions, 'thickness'>) => r3(Math.min(SKADIS.rim.led, o.thickness - 2.3));
-
-/** Where a continuous hexagon's number goes (tile coordinates): between the slots by its middle; on a part, as near its own middle as there's room. */
-function hexNumberAt(plan: SkadisPlan, o: SkadisOptions, i: number): { x: number; y: number } {
-  const hex = plan.hex!;
-  const t = plan.tiles[i];
-  const [cx, cy] = [hex.centres[i][0] - t.x0, hex.centres[i][1] - t.y0];
-  const P = o.pitch;
-  if (!o.parts?.[String(plan.grid!.at[i])]) return { x: r3(hex.w / 2 + P / 2), y: r3(hex.h / 2 + P / 2) };
-  const poly = hex.polys![i];
-  const [mx, my] = [0, 1].map((k) => poly.reduce((s, p) => s + p[k], 0) / poly.length);
-  let best = { x: r3(mx), y: r3(my) };
-  let score = Infinity;
-  for (let a = -8; a < 8; a++)
-    for (let b = -8; b < 8; b++) {
-      const [x, y] = [cx + (a + 0.5) * P, cy + (b + 0.5) * P];
-      const inside = poly.every((p, k) => {
-        const q = poly[(k + 1) % poly.length];
-        return ((q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0])) / Math.hypot(q[0] - p[0], q[1] - p[1]) >= 7;
-      });
-      const d = Math.hypot(x - mx, y - my);
-      if (!inside || d >= score) continue;
-      if (plan.mounts.some((m) => m.tile === t.id && Math.hypot(m.x - t.x0 - x, m.y - t.y0 - y) < mountRadius(o) + 6)) continue;
-      if ((hex.tilePockets?.[i] ?? []).some(([px, py]) => Math.max(Math.abs(px - x), Math.abs(py - y)) < 16)) continue;
-      [best, score] = [{ x: r3(x), y: r3(y) }, d];
-    }
-  return best;
-}
 
 /** The spec for each tile of a plan, in tile order. */
 export function skadisTileSpecs(plan: SkadisPlan, raw: SkadisOptions): SkadisTileSpec[] {
@@ -1699,23 +1692,14 @@ export function skadisTileSpecs(plan: SkadisPlan, raw: SkadisOptions): SkadisTil
     const local = hexLocalMounts(o, hw, poly);
     const slots = hexSlots(o, hw, poly ? hh : (hw * SQ3) / 2, local, poly, plan.grid ? hexPar(o) : 0);
     const outline = roundedPolygon(poly ?? hexCorners(hw / 2, hh / 2, hw), o.corner);
-    const edges = plan.hex.cuts && plan.grid && poly ? hexEdges(plan, o) : null;
-    // Hexagons go up in any order: no numbers, so they are all one part.
-    return plan.tiles.map((t, i) => ({
-      // Rounded where both edges at a corner are the board's outside.
-      outline: edges
-        ? roundedPolygon(plan.hex!.polys?.[i] ?? poly!, edges[i].map((e, k) => {
-          const last = edges[i][(k + edges[i].length - 1) % edges[i].length];
-          const free = (g: HexEdge) => g.outer || (!!g.open && toSegment(e.x, e.y, g.open) < 0.01);
-          return free(e) && free(last) ? o.corner : 0;
-        }))
-        : outline,
+    // Any goes in any place, whole hexagons and each kind of half: no numbers, so each kind is one part.
+    return plan.tiles.map((_, i) => ({
+      // Continuous ones' corners are sharp: they meet edge to edge.
+      outline: plan.hex!.cuts ? (plan.hex!.polys?.[i] ?? poly!) : outline,
       ...common, slots: plan.hex!.cuts?.[i] ?? slots, tabs: [], sockets: [],
-      ...(plan.hex!.cuts && o.numbers ? { number: { text: String(t.id), ...hexNumberAt(plan, o, i), h: r3(Math.min(6, o.pitch / 4)) } } : {}),
-      pockets: plan.hex!.tilePockets?.[i] ?? plan.hex!.pockets ?? [],
-      mounts: plan.hex!.cuts
-        ? plan.mounts.filter((m) => m.tile === t.id).map((m) => ({ x: r3(m.x - t.x0), y: r3(m.y - t.y0), screw: m.screw }))
-        : local,
+      pockets: plan.hex!.tilePockets?.[i] ?? [],
+      mounts: plan.hex!.tileMounts?.[i] ?? local,
+      ...(plan.hex!.tilts?.[i] ? { tilt: plan.hex!.tilts[i] } : {}),
     }));
   }
   const L = plan.lattice;
@@ -1834,6 +1818,32 @@ export function tileBounds(spec: SkadisTileSpec): { x0: number; y0: number; w: n
   const x1 = Math.max(...spec.outline.map((p) => p[0]), ...spec.tabs.filter((b) => b.dir === 'x').map((b) => b.x + reach));
   const y1 = Math.max(...spec.outline.map((p) => p[1]), ...spec.tabs.filter((b) => b.dir === 'y').map((b) => b.y + reach));
   return { x0: r3(x0), y0: r3(y0), w: r3(x1 - x0), d: r3(y1 - y0), h: r3(spec.t + spec.posts) };
+}
+
+/** A tile's outline face down, before it's turned on the plate. */
+const faceDown = (spec: SkadisTileSpec) => spec.outline.map(([x, y]): Vec2 => [-x, y]);
+
+/** A tile's box as it prints: turned to fit the bed, if it is (`tilt`). */
+export function tileFootprint(spec: SkadisTileSpec): { w: number; d: number; h: number } {
+  const { w, d, h } = tileBounds(spec);
+  if (!spec.tilt) return { w, d, h };
+  const b = turnedBox(faceDown(spec), spec.tilt);
+  return { w: r3(b.w), d: r3(b.d), h };
+}
+
+/**
+ * How the drawer view shows a tile face up: the turn for its mesh (degrees
+ * about x, y, then z), and where the turned box's min corner goes from the
+ * tile's own origin.
+ */
+export function tileFaceUp(spec: SkadisTileSpec): { turn: Vec3; at: Vec2 } {
+  const { x0, y0 } = tileBounds(spec);
+  if (!spec.tilt) return { turn: [0, 180, 0], at: [x0, y0] };
+  const print = turnedBox(faceDown(spec), spec.tilt);
+  // The mesh's box turned back is larger than the tile: its corner is outside the tile's own box.
+  const back = turnedBox([[0, 0], [-print.w, 0], [-print.w, print.d], [0, print.d]], spec.tilt);
+  const origin = turnedBox([[print.x0, -print.y0]], spec.tilt);
+  return { turn: [0, 180, spec.tilt], at: [r3(back.x0 - origin.x0), r3(back.y0 - origin.y0)] };
 }
 
 /** A convex polygon (CCW) with its corners rounded to radius `r`. */
@@ -2125,13 +2135,15 @@ export function buildSkadisTile(w: Wasm, spec: SkadisTileSpec): MeshData {
     const inlay = inlaid.length ? splitInlay(s, body, s.t(w.Manifold.union(inlaid))) : null;
     if (inlay) body = inlay.body;
     // Face down: turned over about the y axis (x mirrored, front on the bed).
-    const down = s.t(body.mirror([1, 0, 0]));
+    const flat = s.t(body.mirror([1, 0, 0]));
+    const down = spec.tilt ? s.t(flat.rotate([0, 0, spec.tilt])) : flat;
     // Placed by its planned bounds, not the mesh's: a slot at a hexagon's corner takes the corner itself.
     const b = tileBounds(spec);
-    const to: Vec3 = [b.x0 + b.w, -b.y0, -down.boundingBox().min[2]];
+    const box = spec.tilt ? turnedBox(faceDown(spec), spec.tilt) : { x0: -b.x0 - b.w, y0: b.y0 };
+    const to: Vec3 = [-box.x0, -box.y0, -down.boundingBox().min[2]];
     const out = s.t(down.translate(to));
     assertValid(out, 'Skådis tile');
-    const fill = inlay?.fill ? s.t(s.t(inlay.fill.mirror([1, 0, 0])).translate(to)) : null;
+    const fill = inlay?.fill ? s.t(s.t(s.t(inlay.fill.mirror([1, 0, 0])).rotate([0, 0, spec.tilt ?? 0])).translate(to)) : null;
     return addInlay(toMeshData(out), fill, { name: 'Zone text', role: 'wallText', filament: 2 });
   } finally {
     s.dispose();

@@ -33,7 +33,7 @@ export function BoardInspector({ job, tileId, onClose }: { job: PrintJob; tileId
   return <>
     <Section title={`Board piece ${tileId}`} aside={<button className="link" onClick={onClose}>Done</button>}>
       <dl className="unit-facts">
-        <dt>Size</dt><dd>{fmt(part.w)} × {fmt(part.d)} × {fmt(part.h)}</dd>
+        <dt>Size</dt><dd>{fmt(tile?.tilt ? piece.x1 - piece.x0 : part.w)} × {fmt(tile?.tilt ? piece.y1 - piece.y0 : part.d)} × {fmt(part.h)}</dd>
         <dt>Position X / Y</dt><dd>{fmt(piece.x0)} / {fmt(piece.y0)}</dd>
         {cell && <><dt>Tile coordinates</dt><dd>{cell[0]}, {cell[1]}</dd></>}
         {tile && <><dt>Insert openings</dt><dd>{tile.slots.length}</dd><dt>Mounting holes</dt><dd>{tile.mounts.filter((m) => m.screw).length}</dd></>}
@@ -49,7 +49,7 @@ export function BoardInspector({ job, tileId, onClose }: { job: PrintJob; tileId
       <Segmented label="Insert pattern" value={o.pattern} options={[{ value: 'skadis', label: 'Skådis' }, { value: 'square', label: 'Square' }, { value: 'dense', label: 'Dense' }]} onChange={(pattern) => set({ pattern })} />
       <NumberInput label="Insert step" value={o.pitch} min={14} max={40} step={0.5} suffix="mm" onChange={(pitch) => set({ pitch })} />
       {o.shape === 'hex' && <Toggle label="Continuous insert grid" checked={!!o.continuous} onChange={(continuous) => set({ continuous })}
-        hint="Align inserts across X and Y, including shared seams. Changing this or adding neighbors can require reprinting affected tiles." />}
+        hint="Align inserts across X and Y, including shared seams. Every hexagon is the same part, so they can be moved and swapped. Changing this reprints them." />}
       <button className="wide" onClick={() => useStore.getState().setUI({ tab: 'drawer' })}>All board settings</button>
     </Section>}
   </>;
