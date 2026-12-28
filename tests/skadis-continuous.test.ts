@@ -93,7 +93,7 @@ describe('continuous hexagon boards', () => {
     expect(fitsAt(slotKeys(boardSlots(p, o)), { mounts: [{ di: 0, dj: 0, kind: 'clip' }, { di: 2, dj: 0, kind: 'clip' }] }, { pitch: o.pitch }, ...seam)).toBe(true);
   });
 
-  it('fills the top corner where three neighbours meet, while retaining the exterior border', () => {
+  it('fills the top corner where three neighbours meet, and leaves it open, not usable, on one alone', () => {
     const o = sanitizeSkadis({ ...options(), tileSize: 160 });
     const p = planSkadis(o, areas);
     const [ox, oy] = p.grid!.origin;
@@ -140,7 +140,7 @@ describe('continuous hexagon boards', () => {
       const y = p.grid!.origin[1] - p.tiles[i].y0 - b.y0;
       expect(material(mesh, meshX, y)).toBeLessThan(1e-8);
       expect(material(mesh, meshX, y + 10)).toBeGreaterThan(0.1);
-      expect(s.number?.text).toBe(String(i + 1));
+      expect(s.number).toBeUndefined();
     }
   });
 
@@ -191,5 +191,73 @@ describe('continuous hexagon boards', () => {
     for (let i = a; i <= 13 * a; i++) for (let j = b; j <= 4 * b; j++) {
       if (patternSlot('skadis', i, j)) expect(keys.has(`${Math.round((ox + i * o.pitch) * 100) / 100},${Math.round((oy + j * o.pitch) * 100) / 100}`)).toBe(true);
     }
+  });
+
+  it('makes every hexagon the same part, wherever it is and whatever is beside it', () => {
+    const boards: SkadisCell[][] = [[[0, 0]], [[0, 0], [1, 0]], [[0, 0], [0, 1]], [[-2, 3], [4, 1]], cells];
+    for (const pattern of ['skadis', 'square', 'dense'] as const)
+      for (const join of ['snap', 'none'] as const) {
+        const parts = new Set(boards.flatMap((tiles) => {
+          const o = sanitizeSkadis({ ...options(tiles), pattern, join });
+          return skadisTileSpecs(planSkadis(o, areas), o).map((s) => JSON.stringify(s));
+        }));
+        expect(parts.size, `${pattern}, ${join}`).toBe(1);
+      }
+  });
+
+  it('is the same hexagon upside down, so it goes in either way up', () => {
+    for (const pattern of ['skadis', 'square', 'dense'] as const)
+      for (const tileSize of [0, 160]) {
+        const o = sanitizeSkadis({ ...options([[0, 0]]), pattern, tileSize });
+        const p = planSkadis(o, areas);
+        const [s] = skadisTileSpecs(p, o);
+        const same = (list: number[][]) => list.every(([x, y]) => list.some(([u, v]) => Math.hypot(u + x - p.hex!.w, v + y - p.hex!.h) < 0.01));
+        for (const list of [s.outline, s.slots, s.pockets, s.mounts.filter((m) => m.screw).map((m) => [m.x, m.y]), s.mounts.map((m) => [m.x, m.y])]) expect(same(list)).toBe(true);
+      }
+  });
+
+  it('meets every neighbour slot for slot and pocket for pocket', () => {
+    const o = options([[0, 0], [-1, 1], [-1, 0], [0, -1], [1, -1], [1, 0], [0, 1]]);
+    const p = planSkadis(o, areas);
+    const specs = skadisTileSpecs(p, o);
+    const world = (list: [number, number][], i: number) => list.map(([x, y]) => `${Math.round((p.tiles[i].x0 + x) * 50)},${Math.round((p.tiles[i].y0 + y) * 50)}`);
+    // The middle one has all six neighbours: each of its pockets is half another's, and holds a connector.
+    const others = specs.slice(1).flatMap((s, i) => world(s.pockets, i + 1));
+    expect(specs[0].pockets).toHaveLength(14);
+    for (const k of world(specs[0].pockets, 0)) expect(others.filter((x) => x === k)).toHaveLength(1);
+    expect(p.joints.length).toBeGreaterThanOrEqual(14);
+    // And every slot in it can be used.
+    const usable = new Set(boardSlots(p, o).map(([x, y]) => `${Math.round(x * 50)},${Math.round(y * 50)}`));
+    for (const k of world(specs[0].slots, 0)) expect(usable.has(k)).toBe(true);
+    // Slots a bare side leaves open are drawn, not used.
+    expect(p.hex!.open!.length).toBeGreaterThan(0);
+    for (const [x, y] of p.hex!.open!) expect(usable.has(`${Math.round(x * 50)},${Math.round(y * 50)}`)).toBe(false);
+  });
+
+  it('prints one alone, with its sides open, and two of them do not overlap', () => {
+    const o = options([[0, 0], [0, 1]]);
+    const p = planSkadis(o, areas);
+    const [s] = skadisTileSpecs(p, o);
+    const mesh = buildSkadisTile(w, { ...s, tilt: undefined });
+    expect(checkPart(w, mesh).issues).toEqual([]);
+    const a = w.Manifold.ofMesh(new w.Mesh({ numProp: 3, vertProperties: mesh.positions, triVerts: mesh.indices }));
+    // Seen from the back, as printed: x is the other way.
+    const b = a.translate([-(p.tiles[1].x0 - p.tiles[0].x0), p.tiles[1].y0 - p.tiles[0].y0, 0]);
+    const c = b.rotate([0, 0, 180]).translate([2 * -(p.tiles[1].x0 - p.tiles[0].x0) + p.hex!.w, 2 * (p.tiles[1].y0 - p.tiles[0].y0) + p.hex!.h, 0]);
+    for (const other of [b, c]) {
+      const both = a.intersect(other);
+      expect(both.volume()).toBeLessThan(1);
+      both.delete();
+    }
+    for (const m of [a, b, c]) m.delete();
+  });
+
+  it('makes each kind of half one part too', () => {
+    const o = sanitizeSkadis({ ...options([[0, 0], [1, 0], [0, 1], [-1, 0], [-1, 2]]), parts: { '-1,0': 'right', '-1,2': 'right' } });
+    const p = planSkadis(o, areas);
+    const specs = skadisTileSpecs(p, o).map((s) => JSON.stringify(s));
+    expect(new Set(specs.slice(0, 3)).size).toBe(1);
+    expect(specs[3]).toBe(specs[4]);
+    expect(p.warnings).toEqual([]);
   });
 });

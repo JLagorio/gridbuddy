@@ -38,6 +38,8 @@ export interface WallBoard {
   H: number;
   /** Every usable slot's centre. */
   slots: Vec2[];
+  /** Slots a hexagon's bare side leaves open, for drawing: nothing hangs in them until there's a hexagon beside it. */
+  open?: Vec2[];
   ctx: MountCtx;
   /** Tile outlines, for drawing. */
   outlines: Vec2[][];
@@ -56,6 +58,7 @@ export function wallBoard(plan: SkadisPlan, raw: SkadisOptions): WallBoard {
     W: plan.W,
     H: plan.H,
     slots: boardSlots(plan, o),
+    ...(plan.hex?.open?.length ? { open: plan.hex.open } : {}),
     ctx: { t: o.thickness, slotW: o.slotW, slotL: o.slotL, pitch: o.pitch, fit: o.fit, behind },
     outlines: tileOutlines(plan, o),
     front: skadisGap(o) + o.thickness,

@@ -292,7 +292,7 @@ export function planSkadisBoard(d: Parameters<typeof planEnclosure>[0], layout: 
   const snapStep = `Lay the tiles face down, edge to edge, and press the ${snaps.length === 1 ? 'snap connector' : `${snaps.length} snap connectors`} into the back across the seams, flush, either way up: no glue, and they push out again from a loose edge.`;
   if (pieces.length) {
     steps.push(
-      `Skådis board: ${pieces.length} ${what}${pieces.length === 1 ? '' : 's'}, ${hex && plan.grid && !o.continuous ? 'all alike: any goes in any place on this map' : 'numbered on the back as on this map'}.`,
+      `Skådis board: ${pieces.length} ${what}${pieces.length === 1 ? '' : 's'}, ${hex && o.parts && Object.keys(o.parts).length ? 'whole ones all alike, and each kind of half: any goes in any place for its kind on this map' : hex && plan.grid ? 'all alike: any goes in any place on this map' : 'numbered on the back as on this map'}.`,
     );
     if (!hex && pieces.length > 1) {
       if (tabs) steps.push('Lay the tiles face down in order and slide the dovetail tabs into their sockets, a row at a time.');
@@ -312,7 +312,7 @@ export function planSkadisBoard(d: Parameters<typeof planEnclosure>[0], layout: 
     if (hex && o.standoff === 'posts')
       steps.push(
         o.continuous
-          ? 'Screw holes and support posts sit at exposed corners or between inserts, clear of the continuous grid.'
+          ? 'The screws go through the top and bottom posts, between the slots; the others rest on the wall.'
           : plan.grid
           ? 'The posts in the side corners rest on the wall; the screws go through the top and bottom ones.'
           : 'The posts in the top and bottom corners rest on the wall; the screws go through the left and right ones.',
@@ -320,7 +320,7 @@ export function planSkadisBoard(d: Parameters<typeof planEnclosure>[0], layout: 
     if (hex && plan.grid && pieces.length > 1)
       steps.push(
         o.continuous
-          ? 'Assemble the numbered hexagons edge-to-edge in their mapped positions. Shared openings complete the insert grid across X and Y. Adding neighbors can change existing pieces: reprint any marked as changed.'
+          ? 'Put the hexagons edge to edge, corners up and down, in any order: slots across their sides are whole once there is a hexagon on both. Add, move or swap them any time without reprinting.'
           : `Hang the hexagons ${o.hexGap} mm apart and in line, as on the map: their slots are on one lattice, so a part can span two side by side.`,
       );
     if (hex && snaps.length) steps.push(snapStep);

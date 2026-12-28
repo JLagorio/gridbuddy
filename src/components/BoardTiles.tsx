@@ -149,9 +149,9 @@ export function BoardTiles({ grid, board, placed, hex, job, selectedTile, onSele
     const w = board.ctx.slotW;
     const l = board.ctx.slotL;
     const r = w / 2;
-    return board.slots.map(([x, y]) => `M${x - r},${sy(y) - l / 2 + r}a${r},${r} 0 0 1 ${w},0v${l - w}a${r},${r} 0 0 1 ${-w},0z`).join('');
+    return [...board.slots, ...(board.open ?? [])].map(([x, y]) => `M${x - r},${sy(y) - l / 2 + r}a${r},${r} 0 0 1 ${w},0v${l - w}a${r},${r} 0 0 1 ${-w},0z`).join('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [board.slots, board.ctx.slotW, board.ctx.slotL, Y0, Y1]);
+  }, [board.slots, board.open, board.ctx.slotW, board.ctx.slotL, Y0, Y1]);
   // A finger's ✕: drawn at least 22 px across, taking a press 40 px across.
   const viewport = useBoardViewport(svg, { x: X0, y: Y0, w: X1 - X0, h: Y1 - Y0 });
   const mmPerPx = useMmPerPx(svg, [X0, X1, Y0, Y1, viewport.viewBox]);

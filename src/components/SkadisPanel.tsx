@@ -94,10 +94,10 @@ export function SkadisPanel({ job }: { job: PrintJob }) {
 
   const joinHint = hex
     ? p.join === 'none'
-      ? !o.continuous ? 'Each hexagon is screwed up on its own: line them up carefully for a part to span two. Snap needs hexagons that touch, so picking it turns on Continuous insert grid.' : 'Assemble the numbered pieces edge-to-edge; screw through each piece’s mounting holes.'
+      ? !o.continuous ? 'Each hexagon is screwed up on its own: line them up carefully for a part to span two. Snap needs hexagons that touch, so picking it turns on Continuous insert grid.' : 'Put them edge to edge in any order and screw each one up on its own.'
       : !several
       ? 'Snap connectors press flush into the back on every side two hexagons share, without glue: add a hexagon to join.'
-      : `${info?.snaps ?? 0} snap connectors press flush into the back on every side two hexagons share, without glue. Numbered pieces have pockets matched to their neighbors.`
+      : `${info?.snaps ?? 0} snap connectors press flush into the back on every side two hexagons share, without glue. Every side has the same pockets, so any hexagon snaps to any other.`
     : !several
       ? 'The board prints in one piece: no seams to join.'
       : o.join === 'none'
@@ -183,7 +183,7 @@ export function SkadisPanel({ job }: { job: PrintJob }) {
             onChange={(shape) => set({ shape })}
             hint={
               hex
-                ? o.continuous ? 'Numbered hexagons form one insert grid; shared edges complete the slots. Screw holes sit between inserts or at exposed corners. Frames, zones and other ways to hang are for rectangles.' : `Each hexagon is a board of its own, screwed up in its ${byTiles ? 'top and bottom corners, every one the same part' : 'left and right corners'}. Frames, zones and other ways to hang are for rectangles.`
+                ? o.continuous ? 'Every hexagon is the same part: put them anywhere, swap them or add more without reprinting. Slots across an outside edge stay open until a hexagon goes there. Frames, zones and other ways to hang are for rectangles.' : `Each hexagon is a board of its own, screwed up in its ${byTiles ? 'top and bottom corners, every one the same part' : 'left and right corners'}. Frames, zones and other ways to hang are for rectangles.`
                 : rectSeamHint
             }
           />
@@ -191,7 +191,7 @@ export function SkadisPanel({ job }: { job: PrintJob }) {
             label="Continuous insert grid"
             checked={!!o.continuous}
             onChange={(continuous) => set({ continuous })}
-            hint="Keep the slot pattern aligned across shared edges. Reprint tiles marked as changed after editing the board."
+            hint={hex ? 'Slots run on evenly from one hexagon to the next.' : 'Keep the slot pattern aligned across shared edges. Reprint tiles marked as changed after editing the board.'}
           />
         </Find>
         <Find id="skadis-pattern" set={changed('pattern', 'pitch')}>
