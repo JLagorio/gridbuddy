@@ -1,0 +1,16 @@
+# How the home server runs GridBuddy. Only this machine can reach the port; Caddy serves it to the network.
+services:
+  gridbuddy:
+    build: .
+    container_name: gridbuddy
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8094:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 64m
+    pids_limit: 64
