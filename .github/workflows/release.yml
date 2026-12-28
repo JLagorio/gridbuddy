@@ -32,6 +32,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" \
-            gridbuddy.tar.gz gridbuddy.tar.gz.sha256 \
-            --verify-tag --latest --generate-notes
+          # A release published from GitHub's own page already exists; then only the files are added.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" gridbuddy.tar.gz gridbuddy.tar.gz.sha256 --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              gridbuddy.tar.gz gridbuddy.tar.gz.sha256 \
+              --verify-tag --latest --generate-notes
+          fi

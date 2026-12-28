@@ -13,6 +13,12 @@ npm run dev
 
 Then open http://localhost:5199.
 
+## Release it
+
+Publish a release on GitHub with a new tag such as `v1.2.0`, on `main`. The release workflow attaches the built files. The home server's app updater finds the tag within 15 minutes, builds the `Dockerfile` and starts it with `compose.yaml`; the port is only open on the server itself, so a web server in front gives it its address.
+
+The container holds no data. Projects are stored in each browser, under the exact address the app was opened at, so **changing the address, port or http/https makes saved projects look empty**. Move them with *Download backup*.
+
 ## Workflow
 
 A project holds **all your drawers**. Switch between them, add, duplicate, rename or delete them from the drawer menu in the top bar. Each drawer has its own size, baseplate settings and bins; print one, all, or a chosen set at once. Already have the baseplate? A drawer can print **just bins** (below); **New → Just bins** in the drawer menu starts one in one click. **New → Skådis board** starts a Skådis-pattern pegboard for the wall instead, **New → Board template…** one with its parts already on it, and **New → openGrid board** / **New → Multiboard board** boards for those systems (see [Skådis boards](#skådis-boards)); the **Wall planner** lays them all out on one wall.
